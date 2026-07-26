@@ -1,6 +1,192 @@
 @import "tailwindcss";
 
+/*
+ * Fosi control-centre palette, dark theme. Zero rounded corners anywhere,
+ * monospace labels, #FF4D00 accent.
+ *
+ * Values are written literally rather than through var() so a widget property
+ * that does not resolve custom properties still gets a colour. Token mapping:
+ *
+ *   --primary-color / --btn-activate-bg-color  #FF4D00
+ *   --bg-color                                 #1F1F1F
+ *   --text-color-1                             #FFFFFF
+ *   --text-color-2                             #1F1F1F
+ *   --text-label-color                         #808080
+ *   --btn-border-color                         #CCCCCC
+ *   --border-color                             #818181
+ *   --switch-border-color                      #FFFFFF
+ *   --bg-color-disabled                        rgba(255,255,255,.15)
+ */
+
+Page {
+    background-color: #1F1F1F;
+    color: #FFFFFF;
+    font-size: 14;
+}
+
 ActionBar {
-    background-color: #65adf1;
-    color: white;
+    background-color: #1F1F1F;
+    color: #FFFFFF;
+}
+
+Label {
+    color: #FFFFFF;
+}
+
+/* Square everything: NativeScript has no global reset. */
+Button,
+TextField,
+TextView,
+ListView,
+StackLayout,
+GridLayout,
+WrapLayout,
+FlexboxLayout,
+ScrollView,
+Slider,
+Switch,
+Image {
+    border-radius: 0;
+}
+
+Button {
+    background-color: transparent;
+    color: #FFFFFF;
+    border-width: 1;
+    border-color: #CCCCCC;
+    border-radius: 2;
+    font-size: 13;
+    font-weight: 500;
+    padding: 3 7;
+    margin: 0;
+    text-transform: none;
+    android-elevation: 0;
+    android-dynamic-elevation-offset: 0;
+}
+
+Button:disabled {
+    background-color: rgba(255, 255, 255, 0.15);
+    color: #808080;
+    border-color: #818181;
+}
+
+/* Active / selected: the orange fill. */
+Button.on {
+    background-color: #FF4D00;
+    color: #FFFFFF;
+    border-color: #FF4D00;
+    font-weight: 700;
+}
+
+Button.ghost {
+    background-color: transparent;
+    border-color: #818181;
+    color: #FFFFFF;
+}
+
+Button.tab {
+    background-color: transparent;
+    color: #808080;
+    border-width: 0;
+    border-bottom-width: 2;
+    border-bottom-color: transparent;
+    border-radius: 0;
+    font-weight: 700;
+    /* Tight horizontal padding: five tabs share the width and "CONTROL" wrapped. */
+    font-size: 11;
+    padding: 10 2;
+    text-transform: uppercase;
+}
+
+Button.tab-active {
+    color: #FF4D00;
+    border-bottom-color: #FF4D00;
+}
+
+Slider {
+    color: #FF4D00;
+    background-color: #808080;
+}
+
+Switch {
+    color: #FF4D00;
+}
+
+TextField,
+TextView {
+    background-color: #1F1F1F;
+    color: #FFFFFF;
+    border-width: 1;
+    border-color: #818181;
+    border-radius: 0;
+    padding: 8 10;
+    font-size: 13;
+    font-family: monospace;
+}
+
+/* Bordered container, the control centre's basic panel. */
+.panel {
+    background-color: #1F1F1F;
+    border-width: 1;
+    border-color: #818181;
+    border-radius: 0;
+    padding: 12;
+    margin-bottom: 10;
+}
+
+.muted {
+    color: #808080;
+}
+
+.accent {
+    color: #FF4D00;
+}
+
+.mono {
+    font-family: monospace;
+    font-size: 12;
+}
+
+/* Section heading, e.g. "EQ BANDS". */
+.section-title {
+    color: #808080;
+    font-size: 12;
+    font-weight: 700;
+    font-family: monospace;
+    text-transform: uppercase;
+    margin-bottom: 8;
+}
+
+.chip {
+    background-color: transparent;
+    color: #808080;
+    border-width: 1;
+    border-color: #818181;
+    border-radius: 0;
+    padding: 2 8;
+    font-size: 11;
+    font-family: monospace;
+    font-weight: 700;
+}
+
+.chip-on {
+    background-color: #FF4D00;
+    color: #FFFFFF;
+    border-color: #FF4D00;
+}
+
+.chip-warn {
+    background-color: transparent;
+    color: #FF4D00;
+    border-color: #FF4D00;
+}
+
+.divider {
+    height: 1;
+    background-color: #818181;
+    margin: 8 0;
+}
+
+.log-error {
+    color: #FF4D00;
 }
