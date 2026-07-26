@@ -14,35 +14,36 @@
         <!-- Preset row -->
         <StackLayout class="panel">
           <Label class="section-title" text="Preset" />
-          <WrapLayout>
-            <Button
-              v-for="preset in presets"
-              :key="preset.value"
-              class="mr-1 mb-1"
-              :class="preset.value === modeIndex ? 'on' : ''"
-              :text="preset.label"
-              :isEnabled="!busy"
-              @tap="selectPreset(preset.value)"
-            />
-          </WrapLayout>
-          <WrapLayout class="mt-2">
-            <Button class="mr-1" text="Reload" :isEnabled="!busy" @tap="reload" />
-            <Button class="mr-1" text="Save to device" :isEnabled="!busy" @tap="save" />
-            <Button class="ghost" text="Reset bands" :isEnabled="!busy" @tap="resetBands" />
-          </WrapLayout>
+          <Button
+            class="choice-button"
+            :text="currentPresetName"
+            :isEnabled="!busy"
+            @tap="choosePreset"
+          />
+          <Button
+            v-if="editable"
+            class="ghost mt-2"
+            text="Reset custom bands"
+            :isEnabled="!busy"
+            @tap="resetBands"
+          />
         </StackLayout>
 
         <!-- Response curve -->
         <StackLayout class="panel">
           <Label class="section-title" text="EQ bands" />
           <LineChart
+            ref="chart"
             height="260"
             :data="chartData"
             :xAxis="xAxis"
             :yAxis="yAxis"
             :legend="legend"
             :chartDescription="chartDescription"
-            backgroundColor="#1F1F1F"
+            :touchEnabled="false"
+            :dragEnabled="false"
+            :scaleEnabled="false"
+            backgroundColor="transparent"
           />
           <GridLayout :columns="tickColumns" rows="auto" class="mt-1">
             <Label
@@ -67,7 +68,7 @@
               :value="preGainSlider"
               :minValue="DS3_PRE_GAIN_MIN"
               maxValue="0"
-              :isEnabled="!busy"
+              :isEnabled="editable && !busy"
               @valueChange="onPreGain"
             />
             <Label col="2" class="mono" :text="`${preGain} dB`" verticalAlignment="center" />
@@ -75,31 +76,35 @@
         </StackLayout>
 
         <!-- Bands -->
-        <StackLayout class="panel">
-          <Label class="section-title" :text="`${bands.length} bands`" />
-          <StackLayout v-for="(band, index) in bands" :key="band.bandIndex">
-            <StackLayout v-if="index > 0" class="divider" />
-
-            <GridLayout columns="auto, *, auto" rows="auto">
+        <StackLayout>
+          <Label class="section-title px-1" :text="`${bands.length} bands`" />
+          <StackLayout v-for="(band, index) in bands" :key="band.bandIndex" class="panel band-panel">
+            <GridLayout columns="auto, *, auto" rows="auto" @tap="toggleBand(index)">
               <Label col="0" class="mono accent" :text="`${band.bandIndex + 1}`" verticalAlignment="center" />
-              <Button
+              <Label
                 col="1"
-                class="ghost ml-2"
-                horizontalAlignment="left"
+                class="ml-2"
                 :text="filterTypeName(band.filterType)"
-                :isEnabled="!busy"
-                @tap="cycleFilterType(index)"
+                verticalAlignment="center"
               />
               <Label
                 col="2"
                 class="mono"
-                :text="`${Math.round(band.centerFreq)} Hz`"
+                :text="`${Math.round(band.centerFreq)} Hz  ${expandedBands.has(index) ? '-' : '+'}`"
                 verticalAlignment="center"
               />
             </GridLayout>
 
-            <!-- Gain -->
-            <GridLayout columns="auto, *, auto" rows="auto" class="mt-1">
+            <StackLayout v-if="expandedBands.has(index)" class="mt-2">
+              <Button
+                class="choice-button"
+                :text="filterTypeName(band.filterType)"
+                :isEnabled="editable && !busy"
+                @tap="chooseFilterType(index)"
+              />
+
+              <!-- Gain -->
+              <GridLayout columns="auto, *, auto" rows="auto" class="mt-2">
               <Label col="0" class="mono muted" text="GAIN" verticalAlignment="center" />
               <Slider
                 col="1"
@@ -107,7 +112,7 @@
                 :value="clampGain(band.gain)"
                 minValue="-30"
                 maxValue="30"
-                :isEnabled="!busy"
+                :isEnabled="editable && !busy"
                 @valueChange="(e: any) => onGain(index, e.value)"
               />
               <Label
@@ -116,17 +121,17 @@
                 :text="`${band.gain > 0 ? '+' : ''}${band.gain.toFixed(1)} dB`"
                 verticalAlignment="center"
               />
-            </GridLayout>
+              </GridLayout>
 
-            <!-- Frequency and Q, committed on edit -->
-            <GridLayout columns="auto, *, auto, *" rows="auto" class="mt-1">
+              <!-- Frequency and Q, committed on edit -->
+              <GridLayout columns="auto, *, auto, *" rows="auto" class="mt-1">
               <Label col="0" class="mono muted" text="FRQ" verticalAlignment="center" />
               <TextField
                 col="1"
                 class="mx-2"
                 keyboardType="number"
                 :text="String(Math.round(band.centerFreq))"
-                :isEnabled="!busy"
+                :isEnabled="editable && !busy"
                 @textChange="(e: any) => onFreq(index, e.value)"
               />
               <Label col="2" class="mono muted" text="Q" verticalAlignment="center" />
@@ -135,10 +140,11 @@
                 class="ml-2"
                 keyboardType="number"
                 :text="String(band.q ?? 0.71)"
-                :isEnabled="!busy"
+                :isEnabled="editable && !busy"
                 @textChange="(e: any) => onQ(index, e.value)"
               />
-            </GridLayout>
+              </GridLayout>
+            </StackLayout>
           </StackLayout>
         </StackLayout>
       </template>
@@ -147,12 +153,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'nativescript-vue';
+import { action } from '@nativescript/core';
+import type { LineChart } from '@nstudio/ncharts';
+import { computed, nextTick, onMounted, ref, watch } from 'nativescript-vue';
 
 import { DS3_FILTER_TYPES, DS3_PRE_GAIN_MIN, type Ds3EqBand } from '~/devices/ds3-protocol';
 import { computeEqCurve } from '~/devices/eq-curve';
 import { EQ_PRESET_NAMES } from '~/devices/fosi-ds3';
-import { activeDs3, logError, logInfo, store } from '~/store/usb-store';
+import { activeDs3, logError, logInfo, store, syncEqMode } from '~/store/usb-store';
 
 type Band = Ds3EqBand & { q?: number };
 
@@ -160,6 +168,10 @@ const bands = ref<Band[]>([]);
 const modeIndex = ref(0);
 const preGain = ref(0);
 const busy = ref(false);
+const presetCount = ref(0);
+const predefinedCount = ref(0);
+const expandedBands = ref(new Set<number>([0]));
+const chart = ref<LineChart>();
 
 const available = computed(() => activeDs3() !== undefined);
 
@@ -171,10 +183,17 @@ const presets = computed(() => {
     value: index,
   }));
 });
-
-const presetCount = ref(0);
+const currentPresetName = computed(
+  () => presets.value.find((preset) => preset.value === modeIndex.value)?.label ?? `Preset ${modeIndex.value}`,
+);
+const editable = computed(
+  () => presetCount.value > 0 && modeIndex.value >= predefinedCount.value,
+);
 
 const curve = computed(() => computeEqCurve(bands.value, preGain.value));
+const curveSignature = computed(() =>
+  curve.value.map((point) => `${point.x}:${point.y}`).join('|'),
+);
 
 const chartData = computed(() => ({
   dataSets: [
@@ -237,6 +256,13 @@ const legend = { enabled: false };
 const tickColumns = FREQ_TICKS.map(() => '*').join(', ');
 const chartDescription = { enabled: false, text: '' };
 
+// A bound animation config is replayed whenever NativeScript reapplies any chart
+// property. Invoke it once after genuinely new curve data reaches the native view.
+watch(curveSignature, async () => {
+  await nextTick();
+  chart.value?.animate({ durationY: 140 });
+});
+
 // Pre-gain is attenuation only on this device.
 const preGainSlider = computed(() => Math.max(DS3_PRE_GAIN_MIN, Math.min(0, preGain.value)));
 
@@ -285,29 +311,43 @@ function reload(): void {
 
     const count = ds3.getEqModeCount();
     presetCount.value = count.total;
+    predefinedCount.value = count.predefined;
 
     const mode = ds3.getEqMode();
     preGain.value = mode.gain;
 
     bands.value = ds3.getEqBands(eq.mode);
+    syncEqMode(eq.mode);
     logInfo(`Read ${bands.value.length} EQ bands for mode ${eq.mode} (${mode.name || 'unnamed'})`);
   });
 }
 
 function selectPreset(value: number): void {
+  // Update the selection before USB work so the menu never needs a second tap.
+  modeIndex.value = value;
+  syncEqMode(value);
   withDevice('Selecting EQ preset', (ds3) => {
     ds3.setEqMode(value);
-    modeIndex.value = value;
-    preGain.value = ds3.getEqMode().gain;
-    bands.value = ds3.getEqBands(value);
   });
+  setTimeout(() => {
+    withDevice('Reading selected EQ preset', (ds3) => {
+      preGain.value = ds3.getEqMode(value).gain;
+      bands.value = ds3.getEqBands(value);
+    });
+  }, 200);
 }
 
-function save(): void {
-  withDevice('Saving EQ mode', (ds3) => {
-    const status = ds3.saveEqMode();
-    logInfo(`Saved EQ mode ${modeIndex.value}, device returned status ${status}`);
+async function choosePreset(): Promise<void> {
+  const labels = presets.value.map((preset) => preset.label);
+  const selected = await action({
+    title: 'EQ preset',
+    cancelButtonText: 'Cancel',
+    actions: labels,
   });
+  const preset = presets.value[labels.indexOf(selected)];
+  if (preset && preset.value !== modeIndex.value) {
+    selectPreset(preset.value);
+  }
 }
 
 function resetBands(): void {
@@ -380,12 +420,30 @@ function onQ(index: number, value: string): void {
   }
 }
 
-function cycleFilterType(index: number): void {
+async function chooseFilterType(index: number): Promise<void> {
   const current = bands.value[index];
   if (!current) {
     return;
   }
-  commitBand(index, { filterType: (current.filterType + 1) % DS3_FILTER_TYPES.length });
+  const selected = await action({
+    title: `Band ${index + 1} filter`,
+    cancelButtonText: 'Cancel',
+    actions: [...DS3_FILTER_TYPES],
+  });
+  const filterType = DS3_FILTER_TYPES.findIndex((label) => label === selected);
+  if (filterType >= 0 && filterType !== current.filterType) {
+    commitBand(index, { filterType });
+  }
+}
+
+function toggleBand(index: number): void {
+  const next = new Set(expandedBands.value);
+  if (next.has(index)) {
+    next.delete(index);
+  } else {
+    next.add(index);
+  }
+  expandedBands.value = next;
 }
 
 function onPreGain(event: { value: number }): void {
@@ -405,4 +463,13 @@ onMounted(() => {
     reload();
   }
 });
+
+watch(
+  () => store.connectedDevice.value?.key,
+  (key) => {
+    if (key) {
+      reload();
+    }
+  },
+);
 </script>

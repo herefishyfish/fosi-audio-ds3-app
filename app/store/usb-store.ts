@@ -11,6 +11,7 @@ import type { Ref } from 'nativescript-vue';
 
 import type { Setting, SettingContext, SettingValue } from '~/devices';
 import { buildSettings, isDs3 } from '~/devices';
+import { isKnownDs3Device } from '~/devices/fosi-ds3';
 import { Ds3Client, findDs3HidInterface } from '~/devices/ds3-protocol';
 import type { Ds3Controller } from '~/devices/ds3-protocol';
 import { MockDs3Client, demoDevice, demoTopology } from '~/devices/ds3-mock';
@@ -59,11 +60,16 @@ const demoMode = ref(false);
 const settings = reactive(new Map<string, LiveSetting>());
 const settingOrder = ref<string[]>([]);
 const connecting = ref(false);
+const eqEnabled = ref(false);
+const eqMode = ref(0);
 
 /** Non-reactive handles - Vue must not proxy native objects. */
 let session: UsbSession | undefined;
 let ds3: Ds3Controller | undefined;
 const hidClients = new Map<number, HidClient>();
+let pendingReconnect = false;
+let reconnectFallbackTimer: ReturnType<typeof setTimeout> | undefined;
+const confirmationTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 let listenersWired = false;
 
@@ -100,13 +106,29 @@ function wireListeners(): void {
   backend.onAttach((device) => {
     appendLog('info', `Attached: ${describeDevice(device)}`);
     refreshDevices();
+    if (pendingReconnect && isKnownDs3Device(device)) {
+      pendingReconnect = false;
+      if (reconnectFallbackTimer) {
+        clearTimeout(reconnectFallbackTimer);
+        reconnectFallbackTimer = undefined;
+      }
+      // Mark the scheduled reconnect immediately so the visible Home page does
+      // not race this callback by opening the same USB device itself.
+      connecting.value = true;
+      setTimeout(() => {
+        void connect(device);
+      }, 350);
+    }
   });
 
   backend.onDetach((deviceKey) => {
     appendLog('info', `Detached: ${deviceKey}`);
     if (connectedDevice.value?.key === deviceKey) {
-      appendLog('error', 'The connected device was unplugged.');
-      disconnect();
+      const expected = pendingReconnect;
+      appendLog(expected ? 'info' : 'error', expected
+        ? 'The DS3 is restarting; waiting for it to reappear.'
+        : 'The connected device was unplugged.');
+      disconnect(!expected);
     }
     refreshDevices();
   });
@@ -246,6 +268,7 @@ function loadSettings(): void {
   }
 
   settingOrder.value = order;
+  refreshEqState();
   appendLog('info', `Built ${order.length} control${order.length === 1 ? '' : 's'}`);
 }
 
@@ -269,15 +292,14 @@ function readSetting(setting: Setting): SettingValue {
 /** Re-read one control from the device. */
 export function refreshSetting(key: string): void {
   const live = settings.get(key);
-  if (!live) {
+  if (!live || live.busy) {
     return;
   }
 
   try {
-    live.value = readSetting(live.setting);
-    live.error = undefined;
+    settings.set(key, { ...live, value: readSetting(live.setting), error: undefined });
   } catch (error) {
-    live.error = errorMessage(error);
+    settings.set(key, { ...live, error: errorMessage(error) });
   }
 }
 
@@ -297,12 +319,16 @@ export function writeSetting(key: string, value: SettingValue): void {
   }
 
   const setting = live.setting;
-  live.busy = true;
-  // Optimistic, so sliders do not snap back while the transfer is in flight.
   const previous = live.value;
-  live.value = value;
+  // Replace the Map entry instead of mutating a nested object. That guarantees
+  // Vue invalidates SettingRow before the synchronous USB transfer starts.
+  settings.set(key, { ...live, value, busy: true, error: undefined });
 
   try {
+    if (!demoMode.value && (key === 'ds3.uacMode' || key === 'ds3.gameMode')) {
+      pendingReconnect = true;
+    }
+
     switch (setting.kind) {
       case 'switch':
         setting.write(context(), Boolean(value));
@@ -315,21 +341,103 @@ export function writeSetting(key: string, value: SettingValue): void {
         break;
     }
 
-    live.error = undefined;
+    if (key === 'ds3.gameMode' && !demoMode.value) {
+      if (!ds3) {
+        throw new Error('The DS3 protocol is not connected');
+      }
+      // The firmware acknowledges the new mode before it is durable. Reboot
+      // only after that acknowledgement so the selected mode survives startup.
+      ds3.reboot();
+    }
+
     appendLog('info', `Set ${setting.label} to ${formatValue(setting, value)}`);
 
-    try {
-      live.value = readSetting(setting);
-    } catch {
-      // Write-only controls exist; keeping the optimistic value is correct there.
+    settings.set(key, { ...live, value, busy: false, error: undefined });
+
+    // Several DS3 setters acknowledge before the corresponding GET command has
+    // caught up. An immediate read used to restore the old value, creating the
+    // "tap twice" effect. Keep the optimistic value and confirm after settling.
+    if (demoMode.value || (key !== 'ds3.uacMode' && key !== 'ds3.gameMode')) {
+      const previousTimer = confirmationTimers.get(key);
+      if (previousTimer) {
+        clearTimeout(previousTimer);
+      }
+      confirmationTimers.set(key, setTimeout(() => {
+        confirmationTimers.delete(key);
+        refreshSetting(key);
+      }, 250));
+    }
+
+    if (key === 'ds3.gameMode') {
+      // The explicit reboot should detach and let the attach listener reconnect.
+      // Do not leave a failed/unsupported restart armed indefinitely.
+      if (reconnectFallbackTimer) {
+        clearTimeout(reconnectFallbackTimer);
+      }
+      reconnectFallbackTimer = setTimeout(() => {
+        reconnectFallbackTimer = undefined;
+        pendingReconnect = false;
+        if (connectedDevice.value) {
+          refreshAllSettings();
+          refreshEqState();
+        }
+      }, 8000);
+    } else if (key === 'ds3.uacMode' && !demoMode.value) {
+      // A failed/unsupported re-enumeration should not arm an unrelated future
+      // attachment forever.
+      if (reconnectFallbackTimer) {
+        clearTimeout(reconnectFallbackTimer);
+      }
+      reconnectFallbackTimer = setTimeout(() => {
+        reconnectFallbackTimer = undefined;
+        pendingReconnect = false;
+        if (connectedDevice.value) {
+          refreshAllSettings();
+          refreshEqState();
+        }
+      }, 8000);
     }
   } catch (error) {
-    live.value = previous;
-    live.error = errorMessage(error);
-    appendLog('error', `Writing "${setting.label}" failed: ${live.error}`);
-  } finally {
-    live.busy = false;
+    pendingReconnect = false;
+    const message = errorMessage(error);
+    settings.set(key, { ...live, value: previous, busy: false, error: message });
+    appendLog('error', `Writing "${setting.label}" failed: ${message}`);
   }
+}
+
+/** Re-read the global EQ state used by the ActionBar and EQ panel. */
+export function refreshEqState(): void {
+  if (!ds3) {
+    return;
+  }
+  try {
+    const eq = ds3.getEqEnable();
+    eqEnabled.value = eq.enabled;
+    eqMode.value = eq.mode;
+  } catch (error) {
+    appendLog('error', `Reading EQ state failed: ${errorMessage(error)}`);
+  }
+}
+
+/** Optimistic global EQ toggle. */
+export function writeEqEnabled(value: boolean): void {
+  if (!ds3) {
+    return;
+  }
+  const previous = eqEnabled.value;
+  eqEnabled.value = value;
+  try {
+    const adopted = ds3.setEqEnable(value);
+    eqEnabled.value = adopted.enabled;
+    eqMode.value = adopted.mode;
+  } catch (error) {
+    eqEnabled.value = previous;
+    appendLog('error', `Changing EQ failed: ${errorMessage(error)}`);
+  }
+}
+
+export function syncEqMode(mode: number): void {
+  eqMode.value = mode;
 }
 
 export function formatValue(setting: Setting, value: SettingValue): string {
@@ -379,7 +487,18 @@ export function connectDemoDevice(): boolean {
 }
 
 /** Close the device and clear everything derived from it. */
-export function disconnect(): void {
+export function disconnect(cancelReconnect = true): void {
+  if (cancelReconnect) {
+    pendingReconnect = false;
+    if (reconnectFallbackTimer) {
+      clearTimeout(reconnectFallbackTimer);
+      reconnectFallbackTimer = undefined;
+    }
+  }
+  for (const timer of confirmationTimers.values()) {
+    clearTimeout(timer);
+  }
+  confirmationTimers.clear();
   if (ds3) {
     try {
       ds3.release();
@@ -405,6 +524,8 @@ export function disconnect(): void {
   topology.value = undefined;
   isKnownDs3.value = false;
   demoMode.value = false;
+  eqEnabled.value = false;
+  eqMode.value = 0;
   settings.clear();
   settingOrder.value = [];
 }
@@ -453,6 +574,8 @@ export const store = {
   topology: topology as ReadonlyRef<DeviceTopology | undefined>,
   isKnownDs3: isKnownDs3 as ReadonlyRef<boolean>,
   demoMode: demoMode as ReadonlyRef<boolean>,
+  eqEnabled: eqEnabled as ReadonlyRef<boolean>,
+  eqMode: eqMode as ReadonlyRef<number>,
   settings,
   settingOrder: settingOrder as ReadonlyRef<string[]>,
   log: log as ReadonlyRef<LogEntry[]>,

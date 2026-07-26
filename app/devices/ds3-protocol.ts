@@ -118,8 +118,8 @@ export const Ds3Command = {
 export type Ds3CommandValue = (typeof Ds3Command)[keyof typeof Ds3Command];
 
 /**
- * Firmware-upgrade and reboot commands. Named so they are recognisable in a
- * capture, and blocked so they are never sent from this app.
+ * Firmware-upgrade and reboot commands. The entire range is blocked from the
+ * generic send API; reboot is exposed only through the dedicated reboot method.
  */
 export const DS3_UNSAFE_COMMANDS: Record<number, string> = {
   0xa7: 'FIRMWARE_UPGRADE_START',
@@ -131,20 +131,22 @@ export const DS3_UNSAFE_COMMANDS: Record<number, string> = {
   0xae: 'DEVICE_REBOOT',
 };
 
-/** Inclusive command range reserved for OTA. Nothing in it is ever sent. */
+const DS3_DEVICE_REBOOT_COMMAND = 0xae;
+
+/** Inclusive firmware-management range blocked from the generic send API. */
 export const DS3_UNSAFE_RANGE = { min: 0xa7, max: 0xae };
 
 export function isUnsafeCommand(command: number): boolean {
   return command >= DS3_UNSAFE_RANGE.min && command <= DS3_UNSAFE_RANGE.max;
 }
 
-/** Throw if `command` is in the OTA range. Called on every write. */
+/** Throw if `command` is in the firmware-management range. */
 export function assertSafeCommand(command: number): void {
   if (isUnsafeCommand(command)) {
     const name = DS3_UNSAFE_COMMANDS[command] ?? 'reserved OTA command';
     throw new UsbError(
       `Refusing DS3 command 0x${command.toString(16).toUpperCase()} (${name}). ` +
-        'That range erases or reflashes firmware.',
+        'That range is restricted to dedicated firmware-management operations.',
     );
   }
 }
@@ -252,7 +254,10 @@ export type Ds3Controller = Pick<
   | 'getSampleFormat'
   | 'getFirmwareVersion'
   | 'getLedSwitch'
+  | 'setLedSwitch'
   | 'getCurrentUacMode'
+  | 'setUacMode'
+  | 'reboot'
   | 'readAll'
 >;
 
@@ -492,13 +497,7 @@ export class Ds3Client {
     return order;
   }
 
-  /**
-   * Send a command. Returns nothing - call `receive()` for the reply, which is
-   * how the protocol works: every setter echoes its command back with the value
-   * the device actually adopted.
-   */
-  send(command: number, fill?: (payload: Uint8Array) => void): void {
-    assertSafeCommand(command);
+  private sendPacket(command: number, fill?: (payload: Uint8Array) => void): void {
     const packet = this.packet(command, fill);
 
     const failures: string[] = [];
@@ -519,8 +518,18 @@ export class Ds3Client {
 
     throw new UsbError(
       `The DS3 rejected command 0x${command.toString(16).toUpperCase()} on every transport. ` +
-        `Interface ${this.interfaceNumber} has ${this.describeEndpoints()}. Tried - ${failures.join('; ')}`,
+      `Interface ${this.interfaceNumber} has ${this.describeEndpoints()}. Tried - ${failures.join('; ')}`,
     );
+  }
+
+  /**
+   * Send a command. Returns nothing - call `receive()` for the reply, which is
+   * how the protocol works: every setter echoes its command back with the value
+   * the device actually adopted.
+   */
+  send(command: number, fill?: (payload: Uint8Array) => void): void {
+    assertSafeCommand(command);
+    this.sendPacket(command, fill);
   }
 
   /**
@@ -802,6 +811,16 @@ export class Ds3Client {
     });
     // No reply is read: the device drops off the bus almost immediately.
     this.log('Sent UAC mode switch - the DAC will re-enumerate and this session will close.');
+  }
+
+  /**
+   * Restart after a setting that is only persisted during device boot.
+   * This is the sole intentional exception to the blocked OTA command range:
+   * callers cannot send the neighbouring erase/upgrade commands through send().
+   */
+  reboot(): void {
+    this.sendPacket(DS3_DEVICE_REBOOT_COMMAND);
+    this.log('Sent device reboot - the DAC will re-enumerate and this session will close.');
   }
 
   /** Read everything cheap and scalar into a state snapshot. */

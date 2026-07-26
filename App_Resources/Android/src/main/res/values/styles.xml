@@ -19,15 +19,33 @@
     </style>
 
     <!-- theme to use AFTER launch screen is loaded-->
-    <style name="AppThemeBase" parent="Theme.AppCompat.Light.NoActionBar">
+    <style name="AppThemeBase" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="toolbarStyle">@style/NativeScriptToolbarStyle</item>
 
         <item name="colorPrimary">@color/ns_primary</item>
         <item name="colorPrimaryDark">@color/ns_primaryDark</item>
         <item name="colorAccent">@color/ns_accent</item>
+        <item name="android:colorAccent">@color/ns_accent</item>
+        <item name="android:windowBackground">@color/ns_background</item>
+        <item name="android:colorBackground">@color/ns_background</item>
+        <item name="android:textColorPrimary">@color/ns_text_primary</item>
+        <item name="android:textColorSecondary">@color/ns_text_secondary</item>
+        <item name="android:alertDialogTheme">@style/FosiAlertDialogTheme</item>
+        <item name="alertDialogTheme">@style/FosiAlertDialogTheme</item>
     </style>
 
     <style name="AppTheme" parent="AppThemeBase">
+    </style>
+
+    <!-- NativeScript action() uses android.app.AlertDialog, so its palette must
+         be supplied by the Android theme rather than app.css. -->
+    <style name="FosiAlertDialogTheme" parent="Theme.AppCompat.DayNight.Dialog.Alert">
+        <item name="colorAccent">@color/ns_accent</item>
+        <item name="android:colorAccent">@color/ns_accent</item>
+        <item name="android:windowBackground">@color/ns_background</item>
+        <item name="android:colorBackground">@color/ns_background</item>
+        <item name="android:textColorPrimary">@color/ns_text_primary</item>
+        <item name="android:textColorSecondary">@color/ns_text_secondary</item>
     </style>
 
     <!-- theme for action-bar -->

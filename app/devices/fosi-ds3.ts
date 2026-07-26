@@ -15,7 +15,7 @@
 import type { UsbDeviceInfo } from '~/usb';
 import type { DeviceTopology } from '~/usb/descriptors';
 
-import { DS3_GAME_MODE_MAX, DS3_VOLUME_MAX, Ds3Client, Ds3Command } from './ds3-protocol';
+import { DS3_VOLUME_MAX, Ds3Client, Ds3Command } from './ds3-protocol';
 import type { Setting, SettingContext } from './types';
 
 /** How this app recognises the DS3 and what it tells the user about it. */
@@ -70,13 +70,18 @@ export const EQ_PRESET_NAMES = [
   'Classic',
   'R&B',
   '3A Game',
-  'Custom1',
-  'Custom2',
-  'Custom3',
+  'Custom 1',
+  'Custom 2',
+  'Custom 3',
 ];
 
 function matchesKnownId(vendorId: number, productId: number): boolean {
   return KNOWN_IDS.some((known) => known.vendorId === vendorId && known.productId === productId);
+}
+
+/** Fast recognition used before the app has opened and parsed the device. */
+export function isKnownDs3Device(device: Pick<UsbDeviceInfo, 'vendorId' | 'productId'>): boolean {
+  return matchesKnownId(device.vendorId, device.productId);
 }
 
 /**
@@ -118,40 +123,13 @@ export function buildDs3Settings(ctx: SettingContext): Setting[] {
     label: 'Digital filter',
     group: 'DS3',
     verified: true,
-    help: FILTER_MODES.map((mode) => `${mode.value} ${mode.label} - ${mode.description}`).join('\n'),
+    // The full per-filter descriptions are useful reference material, but too
+    // dense beneath a mobile choice control for now.
+    // help: FILTER_MODES.map((mode) => `${mode.value} ${mode.label} - ${mode.description}`).join('\n'),
     options: FILTER_MODES.map((mode) => ({ label: mode.label, value: mode.value })),
     read: (context) => context.ds3!.getFilterMode(),
     write: (context, value) => context.ds3!.setFilterMode(value),
   });
-
-  settings.push({
-    kind: 'switch',
-    key: 'ds3.eqEnable',
-    label: 'EQ',
-    group: 'DS3',
-    verified: true,
-    read: (context) => context.ds3!.getEqEnable().enabled,
-    write: (context, value) => context.ds3!.setEqEnable(value),
-  });
-
-  // Only offer the presets the firmware says it has.
-  const presetCount = snapshot.eqModeCount.total > 0 ? snapshot.eqModeCount.total : 0;
-  if (presetCount > 0) {
-    settings.push({
-      kind: 'choice',
-      key: 'ds3.eqMode',
-      label: 'EQ preset',
-      group: 'DS3',
-      verified: true,
-      help: `${presetCount} presets, ${snapshot.eqModeCount.predefined} of them factory. Use Save below to persist a change.`,
-      options: Array.from({ length: presetCount }, (_, index) => ({
-        label: EQ_PRESET_NAMES[index] ?? `Preset ${index}`,
-        value: index,
-      })),
-      read: (context) => context.ds3!.getEqEnable().mode,
-      write: (context, value) => context.ds3!.setEqMode(value),
-    });
-  }
 
   settings.push({
     kind: 'switch',
@@ -188,11 +166,8 @@ export function buildDs3Settings(ctx: SettingContext): Setting[] {
     label: 'Game mode',
     group: 'DS3',
     verified: true,
-    help: 'Three modes, per the control centre 0-2 clamp. The names are inferred - only the count is confirmed.',
-    options: Array.from({ length: DS3_GAME_MODE_MAX + 1 }, (_, value) => ({
-      label: value === 0 ? 'Off' : `Mode ${value}`,
-      value,
-    })),
+    help: 'Select normal playback, low-latency FPS mode, or virtual 7.1 processing.',
+    options: ['None', 'FPS', '7.1'].map((label, value) => ({ label, value })),
     read: (context) => context.ds3!.getGameMode(),
     write: (context, value) => context.ds3!.setGameMode(value),
   });
@@ -222,26 +197,29 @@ export function buildDs3Settings(ctx: SettingContext): Setting[] {
   });
 
   settings.push({
-    kind: 'info',
+    kind: 'choice',
     key: 'ds3.uacMode',
     label: 'USB audio mode',
     group: 'DS3 status',
     verified: true,
-    help: 'Switching between UAC 1.0 and 2.0 makes the DAC re-enumerate, so it is not exposed as a control here - it would kill the session mid-write.',
-    read: (context) => {
-      const uac = context.ds3!.getCurrentUacMode();
-      return uac.name ? `${uac.name} (mode ${uac.mode})` : `mode ${uac.mode}`;
-    },
+    help: 'The DAC disconnects briefly and the app reconnects after changing this.',
+    options: [
+      { label: 'UAC 1.0', value: 0 },
+      { label: 'UAC 2.0', value: 1 },
+    ],
+    read: (context) => context.ds3!.getCurrentUacMode().mode,
+    write: (context, value) => context.ds3!.setUacMode(value === 0 ? 0 : 1),
   });
 
   settings.push({
-    kind: 'info',
+    kind: 'switch',
     key: 'ds3.ledSwitch',
-    label: 'LED switch state',
+    label: 'LED',
     group: 'DS3 status',
     verified: true,
-    help: 'Read-only here. The firmware takes a per-LED index (0-7) plus on/off via SET_LED_SWITCH; wiring that up needs GET_LED_INFO to name the LEDs first.',
-    read: (context) => String(context.ds3!.getLedSwitch()),
+    help: 'Turns the device LED output on or off.',
+    read: (context) => context.ds3!.getLedSwitch() === 1,
+    write: (context, value) => context.ds3!.setLedSwitch(0, value ? 1 : 0),
   });
 
   ctx.log(

@@ -40,18 +40,34 @@
       />
     </GridLayout>
 
-    <!-- Choice: one button per option, wrapped. -->
-    <WrapLayout v-else-if="live.setting.kind === 'choice'" class="mt-1">
+    <template v-else-if="live.setting.kind === 'choice'">
+      <!-- Short choices are faster and clearer as a compact segmented row. -->
+      <GridLayout
+        v-if="choice.options.length <= 3"
+        class="choice-grid mt-1"
+        :columns="choiceColumns"
+      >
+        <Button
+          v-for="(option, index) in choice.options"
+          :key="option.value"
+          :col="index"
+          class="choice-segment"
+          :class="option.value === Number(live.value) ? 'on' : ''"
+          :text="option.label"
+          :isEnabled="!live.busy"
+          @tap="emit('write', live.setting.key, option.value)"
+        />
+      </GridLayout>
+
+      <!-- Long lists still use a native action menu instead of wrapping. -->
       <Button
-        v-for="option in choice.options"
-        :key="option.value"
-        class="mr-2 mb-2"
-        :class="option.value === Number(live.value) ? 'on' : ''"
-        :text="option.label"
+        v-else
+        class="choice-button mt-1"
+        :text="valueText"
         :isEnabled="!live.busy"
-        @tap="emit('write', live.setting.key, option.value)"
+        @tap="chooseOption"
       />
-    </WrapLayout>
+    </template>
 
     <!-- Info: multi-line read-only text. -->
     <Label
@@ -77,6 +93,7 @@
 </template>
 
 <script setup lang="ts">
+import { action } from '@nativescript/core';
 import { computed } from 'nativescript-vue';
 
 import type { ChoiceSetting, SliderSetting } from '~/devices';
@@ -88,6 +105,7 @@ const emit = defineEmits<{ (event: 'write', key: string, value: number | boolean
 
 const slider = computed(() => props.live.setting as SliderSetting);
 const choice = computed(() => props.live.setting as ChoiceSetting);
+const choiceColumns = computed(() => choice.value.options.map(() => '*').join(', '));
 
 const valueText = computed(() => formatValue(props.live.setting, props.live.value));
 
@@ -108,6 +126,14 @@ const sliderValue = computed(() => {
 let pending: number | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
+function flushPending(setting: SliderSetting): void {
+  if (pending === undefined) {
+    return;
+  }
+  emit('write', setting.key, pending);
+  pending = undefined;
+}
+
 function onSliderChange(event: { value: number }): void {
   const setting = slider.value;
   // Snap to the device's own step so we send a value it will not silently round.
@@ -119,21 +145,48 @@ function onSliderChange(event: { value: number }): void {
   }
   pending = clamped;
 
+  if (setting.key === 'ds3.volume') {
+    // Volume needs audible feedback during the drag. Send the first value
+    // immediately, then the latest value at most every 70 ms so USB traffic
+    // remains bounded.
+    if (!timer) {
+      flushPending(setting);
+      timer = setTimeout(() => {
+        timer = undefined;
+        flushPending(setting);
+      }, 70);
+    }
+    return;
+  }
+
   if (timer) {
     clearTimeout(timer);
   }
   timer = setTimeout(() => {
     timer = undefined;
-    if (pending !== undefined) {
-      emit('write', setting.key, pending);
-      pending = undefined;
-    }
+    flushPending(setting);
   }, 120);
 }
 
 function onSwitchChange(event: { value: boolean }): void {
   if (event.value !== Boolean(props.live.value)) {
     emit('write', props.live.setting.key, event.value);
+  }
+}
+
+async function chooseOption(): Promise<void> {
+  const setting = choice.value;
+  const labels = setting.options.map((option) => option.label);
+  const selected = await action({
+    title: setting.label,
+    message: setting.help,
+    cancelButtonText: 'Cancel',
+    actions: labels,
+  });
+  const index = labels.indexOf(selected);
+  const option = setting.options[index];
+  if (option && option.value !== Number(props.live.value)) {
+    emit('write', setting.key, option.value);
   }
 }
 </script>

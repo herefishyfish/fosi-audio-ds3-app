@@ -275,8 +275,21 @@ export class MockDs3Client implements Ds3Controller {
     return this.state.ledSwitch;
   }
 
+  setLedSwitch(_ledIndex: number, status: number): void {
+    this.state.ledSwitch = status === 1 ? 1 : 0;
+  }
+
   getCurrentUacMode(): { mode: number; name: string } {
     return { mode: this.state.currentUacMode, name: this.state.currentUacModeName };
+  }
+
+  setUacMode(mode: 0 | 1): void {
+    this.state.currentUacMode = mode;
+    this.state.currentUacModeName = mode === 0 ? 'UAC 1.0' : 'UAC 2.0';
+  }
+
+  reboot(): void {
+    this.log('[demo] rebooted device');
   }
 
   readAll(): Ds3DeviceInfo {

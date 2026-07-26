@@ -29,6 +29,20 @@ ActionBar {
     color: #FFFFFF;
 }
 
+.tab-bar {
+    background-color: #1F1F1F;
+}
+
+.actionbar-eq {
+    padding: 0 4;
+}
+
+.actionbar-eq Label {
+    font-size: 12;
+    font-weight: 700;
+    margin-right: 4;
+}
+
 Label {
     color: #FFFFFF;
 }
@@ -84,6 +98,19 @@ Button.ghost {
     color: #FFFFFF;
 }
 
+Button.choice-button {
+    text-align: left;
+    padding: 10 12;
+}
+
+.choice-grid {
+    column-gap: 6;
+}
+
+Button.choice-segment {
+    margin: 0 3;
+}
+
 Button.tab {
     background-color: transparent;
     color: #808080;
@@ -132,6 +159,10 @@ TextView {
     border-radius: 0;
     padding: 12;
     margin-bottom: 10;
+}
+
+.band-panel {
+    padding: 12;
 }
 
 .muted {
@@ -189,4 +220,100 @@ TextView {
 
 .log-error {
     color: #FF4D00;
+}
+
+/*
+ * NativeScript applies .ns-light/.ns-dark to the root view and updates it when
+ * the OS appearance changes. Dark values above are the fallback/startup theme;
+ * these are the supplied light palette overrides.
+ */
+.ns-light Page,
+Page.ns-light {
+    background-color: #FFFFFF;
+    color: #1F1F1F;
+}
+
+.ns-light ActionBar,
+ActionBar.ns-light,
+.ns-light .tab-bar,
+.ns-light .panel {
+    background-color: #FFFFFF;
+    color: #1F1F1F;
+}
+
+.ns-light Label {
+    color: #1F1F1F;
+}
+
+.ns-light Button {
+    background-color: transparent;
+    color: #1F1F1F;
+    border-color: #CCCCCC;
+}
+
+.ns-light Button:disabled {
+    background-color: #F5F5F5;
+    color: #B3B3B3;
+    border-color: #CCCCCC;
+}
+
+.ns-light Button.on {
+    background-color: #FF4D00;
+    color: #FFFFFF;
+    border-color: #FF4D00;
+}
+
+.ns-light Button.ghost {
+    color: #1F1F1F;
+    border-color: #4D4D4D;
+}
+
+.ns-light Button.tab {
+    color: #B3B3B3;
+}
+
+.ns-light Button.tab-active {
+    color: #FF4D00;
+    border-bottom-color: #FF4D00;
+}
+
+.ns-light TextField,
+.ns-light TextView {
+    background-color: #FFFFFF;
+    color: #1F1F1F;
+    border-color: #4D4D4D;
+}
+
+.ns-light .panel {
+    border-color: #4D4D4D;
+}
+
+.ns-light .muted,
+.ns-light .section-title {
+    color: #B3B3B3;
+}
+
+.ns-light .accent,
+.ns-light .log-error {
+    color: #FF4D00;
+}
+
+.ns-light .chip {
+    color: #B3B3B3;
+    border-color: #4D4D4D;
+}
+
+.ns-light .chip-on {
+    background-color: #FF4D00;
+    color: #FFFFFF;
+    border-color: #FF4D00;
+}
+
+.ns-light .divider {
+    background-color: #4D4D4D;
+}
+
+.ns-light Slider {
+    color: #FF4D00;
+    background-color: #B3B3B3;
 }

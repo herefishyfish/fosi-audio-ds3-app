@@ -1,9 +1,36 @@
 <template>
   <Frame>
-    <Page @navigatedTo="onNavigatedTo">
+    <Page
+      androidOverflowEdge="none"
+      @navigatedTo="onNavigatedTo"
+      @navigatingFrom="onNavigatingFrom"
+    >
       <ActionBar title="Fosi Control Center" />
 
-      <ScrollView>
+      <GridLayout v-if="NO_DEBUG_MODE" rows="*, auto, auto, auto, *" class="p-6">
+        <Image
+          row="1"
+          src="~/assets/logo_icon.png"
+          height="72"
+          stretch="aspectFit"
+          class="mb-4"
+        />
+        <Label
+          row="2"
+          class="text-lg font-semibold"
+          text="Connect your Fosi Audio DS3"
+          textAlignment="center"
+        />
+        <Label
+          row="3"
+          class="muted mt-2"
+          :text="connectionStatus"
+          textAlignment="center"
+          textWrap="true"
+        />
+      </GridLayout>
+
+      <ScrollView v-else>
         <StackLayout class="p-4">
           <GridLayout columns="*, auto, auto" class="mb-3">
             <Label
@@ -128,9 +155,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, $navigateTo } from 'nativescript-vue';
+import { computed, watch, $navigateTo } from 'nativescript-vue';
 
 import DevicePage from './DevicePage.vue';
+import { NO_DEBUG_MODE } from '~/config';
+import { isKnownDs3Device } from '~/devices/fosi-ds3';
 import { hex } from '~/usb/bytes';
 import { CLASS_AUDIO, className } from '~/usb/constants';
 import type { UsbDeviceInfo } from '~/usb';
@@ -153,15 +182,101 @@ const devices = store.devices;
 const scanning = store.scanning;
 const connecting = store.connecting;
 const log = store.log;
+const connectionStatus = computed(() => {
+  if (connecting.value) {
+    return 'Connecting to DS3...';
+  }
+  if (scanning.value) {
+    return 'Looking for a DS3...';
+  }
+  if (store.lastError.value) {
+    return store.lastError.value;
+  }
+  return 'Waiting for a DS3 to be connected by USB';
+});
 
 /** Newest first, capped - the full history lives on the console screen. */
 const recentLog = computed(() => [...log.value].slice(-8).reverse());
 
-function onNavigatedTo(): void {
+const autoOpenAttempted = new Set<string>();
+let openingKey: string | undefined;
+let homeVisible = false;
+let showingDevicePage = false;
+
+async function onNavigatedTo(): Promise<void> {
+  homeVisible = true;
+  showingDevicePage = false;
   // Devices come and go while the app is backgrounded, and returning from the
   // device page should show a fresh list.
+  if (NO_DEBUG_MODE) {
+    autoOpenAttempted.clear();
+  }
   refreshDevices();
+  await maybeOpenDs3();
 }
+
+function onNavigatingFrom(): void {
+  homeVisible = false;
+}
+
+function showDevicePage(): void {
+  if (!homeVisible || showingDevicePage) {
+    return;
+  }
+  showingDevicePage = true;
+  $navigateTo(DevicePage);
+}
+
+async function maybeOpenDs3(): Promise<void> {
+  if (!homeVisible) {
+    return;
+  }
+  if (connecting.value) {
+    return;
+  }
+  if (store.connectedDevice.value && store.isKnownDs3.value) {
+    showDevicePage();
+    return;
+  }
+
+  const ds3 = devices.value.find((device) => isKnownDs3Device(device));
+  if (!ds3 || openingKey === ds3.key || autoOpenAttempted.has(ds3.key)) {
+    return;
+  }
+
+  openingKey = ds3.key;
+  autoOpenAttempted.add(ds3.key);
+  try {
+    const opened = await open(ds3);
+    if (!opened) {
+      // Allow a later page visit/reattachment to try again after a denied
+      // permission request or transient open failure.
+      autoOpenAttempted.delete(ds3.key);
+    }
+  } finally {
+    openingKey = undefined;
+  }
+}
+
+watch(
+  () => devices.value.map((device) => device.key).join('|'),
+  () => {
+    void maybeOpenDs3();
+  },
+);
+
+watch(
+  () => [
+    store.connectedDevice.value?.key,
+    store.isKnownDs3.value,
+    connecting.value,
+  ] as const,
+  ([deviceKey, knownDs3, isConnecting]) => {
+    if (deviceKey && knownDs3 && !isConnecting) {
+      showDevicePage();
+    }
+  },
+);
 
 function deviceTitle(device: UsbDeviceInfo): string {
   const name = device.productName?.trim();
@@ -187,15 +302,17 @@ function isAudioDevice(device: UsbDeviceInfo): boolean {
   );
 }
 
-async function open(device: UsbDeviceInfo): Promise<void> {
+async function open(device: UsbDeviceInfo): Promise<boolean> {
   if (await connect(device)) {
-    $navigateTo(DevicePage);
+    showDevicePage();
+    return true;
   }
+  return false;
 }
 
 function openDemo(): void {
   if (connectDemoDevice()) {
-    $navigateTo(DevicePage);
+    showDevicePage();
   }
 }
 
