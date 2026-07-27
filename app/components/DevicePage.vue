@@ -62,7 +62,10 @@
 
 <script setup lang="ts">
 import { Application, isAndroid } from '@nativescript/core';
-import type { AndroidActivityBackPressedEventData } from '@nativescript/core';
+import type {
+  AndroidActivityBackPressedEventData,
+  ApplicationEventData,
+} from '@nativescript/core/application/application-interfaces';
 import { localize } from '~/localization';
 import { computed, onMounted, onUnmounted, ref, watch, $navigateBack } from 'nativescript-vue';
 
@@ -184,7 +187,8 @@ function minimizeConnectedApp(): boolean {
   return activity?.moveTaskToBack(true) ?? false;
 }
 
-function onAndroidBackPressed(event: AndroidActivityBackPressedEventData): void {
+function onAndroidBackPressed(args: ApplicationEventData): void {
+  const event = args as AndroidActivityBackPressedEventData;
   if (returnToFirstTab() || minimizeConnectedApp()) {
     event.cancel = true;
   }
