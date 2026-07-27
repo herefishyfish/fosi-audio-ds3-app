@@ -90,8 +90,18 @@ let workerDeviceOpen = false;
 let pendingReconnect = false;
 let reconnectFallbackTimer: ReturnType<typeof setTimeout> | undefined;
 const confirmationTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const GAME_MODE_SETTLE_MS = 1500;
+let deviceCommandQuietUntil = 0;
 
 let listenersWired = false;
+
+async function waitForDeviceCommandWindow(): Promise<void> {
+  let remaining = deviceCommandQuietUntil - Date.now();
+  while (remaining > 0) {
+    await new Promise<void>((resolve) => setTimeout(resolve, remaining));
+    remaining = deviceCommandQuietUntil - Date.now();
+  }
+}
 
 function appendLog(level: LogEntry['level'], message: string): void {
   const entries = [...log.value, { at: Date.now(), level, message }];
@@ -345,6 +355,7 @@ function isHeld(key: string): boolean {
  * a few frames later and yanks the thumb back to where the finger used to be.
  */
 export async function refreshSetting(key: string): Promise<void> {
+  await waitForDeviceCommandWindow();
   const live = settings.get(key);
   if (!live || live.busy || isHeld(key)) {
     return;
@@ -403,6 +414,7 @@ const pendingWrites = new Map<string, SettingValue>();
  * accepted rather than what we asked for.
  */
 export async function writeSetting(key: string, value: SettingValue): Promise<void> {
+  await waitForDeviceCommandWindow();
   const live = settings.get(key);
   if (!live || live.setting.kind === 'info') {
     return;
@@ -447,6 +459,14 @@ export async function writeSetting(key: string, value: SettingValue): Promise<vo
       case 'choice':
         await setting.write(context(), Number(value));
         break;
+    }
+
+    if (!demoMode.value && key === 'ds3.gameMode') {
+      // The control centre waits 1500 ms after SET_GAME_MODE before its next
+      // command. The acknowledgement arrives before the DSP has reinitialised,
+      // so hold this setting busy and pause all other store-driven commands too.
+      deviceCommandQuietUntil = Date.now() + GAME_MODE_SETTLE_MS;
+      await waitForDeviceCommandWindow();
     }
 
     appendLog('info', `Set ${setting.label} to ${formatValue(setting, value)}`);
@@ -519,6 +539,7 @@ export async function writeSetting(key: string, value: SettingValue): Promise<vo
 
 /** Re-read the global EQ state used by the ActionBar and EQ panel. */
 export async function refreshEqState(): Promise<void> {
+  await waitForDeviceCommandWindow();
   const controller = ds3;
   if (!controller) {
     return;
@@ -552,6 +573,7 @@ export async function refreshEqState(): Promise<void> {
  * audibly changes - which is indistinguishable from a broken EQ.
  */
 export async function writeEqEnabled(value: boolean): Promise<void> {
+  await waitForDeviceCommandWindow();
   const controller = ds3;
   if (!controller || inUac1.value) {
     return;
