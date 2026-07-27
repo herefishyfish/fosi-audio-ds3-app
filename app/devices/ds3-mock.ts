@@ -308,6 +308,17 @@ export class MockDs3Client implements Ds3Controller {
     return this.state.firmwareVersion;
   }
 
+  getLedStatus(ledIndex = 0) {
+    return {
+      index: ledIndex,
+      r: 0xff,
+      g: 0x4d,
+      b: 0,
+      status: this.state.ledSwitch,
+      color: '#ff4d00',
+    };
+  }
+
   getLedSwitch(_ledIndex = 0): number {
     return this.state.ledSwitch;
   }

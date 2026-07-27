@@ -19,6 +19,7 @@
 
 import type { DeviceTopology } from './descriptors';
 import type { UsbDeviceInfo } from './types';
+import type { Ds3EqBand, Ds3LedStatus } from '~/devices/ds3-protocol';
 
 /** What `open` learned about the device, all of it plain cloneable data. */
 export interface OpenResult {
@@ -32,17 +33,42 @@ export interface OpenResult {
   hidInterfaces: number[];
 }
 
+/** Hardware controls that can change without a command from the app. */
+export interface HardwareStateDelta {
+  volume?: number;
+  gainMode?: number;
+}
+
+export interface GameModeChangeResult {
+  mode: number;
+  led: Ds3LedStatus;
+}
+
+export interface EqPresetChangeResult {
+  mode: {
+    index: number;
+    gain: number;
+    name: string;
+  };
+  bands: Ds3EqBand[];
+}
+
 export type WorkerRequest =
   | { id: number; op: 'open'; deviceKey: string }
   | { id: number; op: 'close' }
   | { id: number; op: 'ds3'; method: string; args: unknown[] }
+  | { id: number; op: 'ds3-game-mode'; mode: number }
+  | { id: number; op: 'ds3-eq-preset'; mode: number; bandCount: number }
+  | { id: number; op: 'ds3-led-switch'; enabled: boolean }
   | { id: number; op: 'hid'; interfaceNumber: number; method: string; args: unknown[] };
 
 export type WorkerResponse =
   | { kind: 'result'; id: number; ok: true; value: unknown }
   | { kind: 'result'; id: number; ok: false; error: string }
   /** Narration from inside the worker, replayed into the store's log. */
-  | { kind: 'log'; message: string };
+  | { kind: 'log'; message: string }
+  /** Emitted only when a worker-polled hardware value changed. */
+  | { kind: 'hardware-state'; delta: HardwareStateDelta };
 
 /** Marker for a `Uint8Array` that has been flattened for `postMessage`. */
 interface EncodedBytes {

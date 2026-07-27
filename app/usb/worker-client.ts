@@ -15,7 +15,14 @@
 import type { Ds3ControllerAsync } from '~/devices/ds3-protocol';
 
 import type { HidReportKind } from './hid';
-import type { OpenResult, WorkerRequest, WorkerResponse } from './worker-protocol';
+import type {
+  EqPresetChangeResult,
+  GameModeChangeResult,
+  HardwareStateDelta,
+  OpenResult,
+  WorkerRequest,
+  WorkerResponse,
+} from './worker-protocol';
 import { decodeBinary, encodeBinary } from './worker-protocol';
 
 /** `HidClient`, as reached from the main thread. */
@@ -51,7 +58,10 @@ export class UsbWorkerClient {
   /** Tail of the request queue, so calls reach the worker in the order made. */
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(private onLog: (message: string) => void) {}
+  constructor(
+    private onLog: (message: string) => void,
+    private onHardwareState: (delta: HardwareStateDelta) => void,
+  ) {}
 
   private ensureWorker(): Worker {
     if (this.worker) {
@@ -65,6 +75,10 @@ export class UsbWorkerClient {
       const response = event.data as WorkerResponse;
       if (response.kind === 'log') {
         this.onLog(response.message);
+        return;
+      }
+      if (response.kind === 'hardware-state') {
+        this.onHardwareState(response.delta);
         return;
       }
 
@@ -128,6 +142,22 @@ export class UsbWorkerClient {
       return Promise.resolve();
     }
     return this.send<void>({ op: 'close' });
+  }
+
+  setGameModeSettled(mode: number): Promise<GameModeChangeResult> {
+    return this.send<GameModeChangeResult>({ op: 'ds3-game-mode', mode });
+  }
+
+  selectEqPresetSettled(mode: number, bandCount: number): Promise<EqPresetChangeResult> {
+    return this.send<EqPresetChangeResult>({
+      op: 'ds3-eq-preset',
+      mode,
+      bandCount,
+    });
+  }
+
+  setLedSwitchConfirmed(enabled: boolean): Promise<boolean> {
+    return this.send<boolean>({ op: 'ds3-led-switch', enabled });
   }
 
   /**

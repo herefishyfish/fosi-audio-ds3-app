@@ -20,6 +20,7 @@ import type { UsbDeviceInfo } from '~/usb';
 import { usb } from '~/usb';
 import type { HidClientAsync } from '~/usb/worker-client';
 import { UsbWorkerClient } from '~/usb/worker-client';
+import type { EqPresetChangeResult, HardwareStateDelta } from '~/usb/worker-protocol';
 
 export interface LogEntry {
   at: number;
@@ -89,19 +90,8 @@ const hidClients = new Map<number, HidClientAsync>();
 let workerDeviceOpen = false;
 let pendingReconnect = false;
 let reconnectFallbackTimer: ReturnType<typeof setTimeout> | undefined;
-const confirmationTimers = new Map<string, ReturnType<typeof setTimeout>>();
-const GAME_MODE_SETTLE_MS = 1500;
-let deviceCommandQuietUntil = 0;
 
 let listenersWired = false;
-
-async function waitForDeviceCommandWindow(): Promise<void> {
-  let remaining = deviceCommandQuietUntil - Date.now();
-  while (remaining > 0) {
-    await new Promise<void>((resolve) => setTimeout(resolve, remaining));
-    remaining = deviceCommandQuietUntil - Date.now();
-  }
-}
 
 function appendLog(level: LogEntry['level'], message: string): void {
   const entries = [...log.value, { at: Date.now(), level, message }];
@@ -118,8 +108,31 @@ function appendLog(level: LogEntry['level'], message: string): void {
  */
 let workerClient: UsbWorkerClient | undefined;
 
+function applyHardwareState(delta: HardwareStateDelta): void {
+  const changed: Array<[string, number | undefined]> = [
+    ['ds3.volume', delta.volume],
+    ['ds3.gainMode', delta.gainMode],
+  ];
+
+  for (const [key, value] of changed) {
+    if (value === undefined) {
+      continue;
+    }
+    const live = settings.get(key);
+    // Writes and active gestures keep ownership of their optimistic value. Setter
+    // echoes and worker transactions reconcile anything the device did not adopt.
+    if (!live || live.busy || isHeld(key) || live.value === value) {
+      continue;
+    }
+    settings.set(key, { ...live, value, error: undefined });
+  }
+}
+
 function worker(): UsbWorkerClient {
-  workerClient ??= new UsbWorkerClient((message) => appendLog('info', message));
+  workerClient ??= new UsbWorkerClient(
+    (message) => appendLog('info', message),
+    applyHardwareState,
+  );
   return workerClient;
 }
 
@@ -321,10 +334,8 @@ function readSetting(setting: Setting): Promise<SettingValue> {
 /**
  * How long after a write a control is left alone by background reads.
  *
- * A slider drag writes continuously, so each write pushes this out and the volume
- * poll stays off the control for as long as the finger is down. Shorter than the
- * post-write confirmation delay below, so that read still lands once the drag
- * stops - which is the one read-back that should win.
+ * A slider drag writes continuously, so each write pushes this out and worker
+ * hardware-state deltas stay off the control for as long as the finger is down.
  */
 const INTERACTION_HOLD_MS = 200;
 
@@ -350,12 +361,11 @@ function isHeld(key: string): boolean {
 /**
  * Re-read one control from the device.
  *
- * Skipped while the user is working the control. The volume poll runs every 750 ms
- * and the device answers on a worker, so without this a read issued mid-drag lands
- * a few frames later and yanks the thumb back to where the finger used to be.
+ * Skipped while the user is working the control. Without this, a requested read
+ * issued mid-drag can land a few frames later and yank the thumb back to where the
+ * finger used to be. Hardware-button polling is handled separately by the worker.
  */
 export async function refreshSetting(key: string): Promise<void> {
-  await waitForDeviceCommandWindow();
   const live = settings.get(key);
   if (!live || live.busy || isHeld(key)) {
     return;
@@ -414,7 +424,6 @@ const pendingWrites = new Map<string, SettingValue>();
  * accepted rather than what we asked for.
  */
 export async function writeSetting(key: string, value: SettingValue): Promise<void> {
-  await waitForDeviceCommandWindow();
   const live = settings.get(key);
   if (!live || live.setting.kind === 'info') {
     return;
@@ -442,6 +451,7 @@ export async function writeSetting(key: string, value: SettingValue): Promise<vo
   settings.set(key, { ...live, value, busy: true, error: undefined });
 
   try {
+    let adopted: SettingValue | undefined;
     // Armed only for writes that really do restart the device: leaving the flag
     // set otherwise hijacks an unrelated later attach.
     const restarting = !demoMode.value && reenumeratesDevice(key);
@@ -450,23 +460,36 @@ export async function writeSetting(key: string, value: SettingValue): Promise<vo
     }
 
     switch (setting.kind) {
-      case 'switch':
-        await setting.write(context(), Boolean(value));
+      case 'switch': {
+        const result = !demoMode.value && key === 'ds3.ledSwitch'
+          ? await worker().setLedSwitchConfirmed(Boolean(value))
+          : await setting.write(context(), Boolean(value));
+        if (typeof result === 'boolean') {
+          adopted = result;
+        }
         break;
-      case 'slider':
-        await setting.write(context(), Number(value));
+      }
+      case 'slider': {
+        const result = await setting.write(context(), Number(value));
+        if (typeof result === 'number') {
+          adopted = result;
+        }
         break;
+      }
       case 'choice':
-        await setting.write(context(), Number(value));
+        if (!demoMode.value && key === 'ds3.gameMode') {
+          const changed = await worker().setGameModeSettled(Number(value));
+          adopted = changed.mode;
+        } else {
+          const result = await setting.write(context(), Number(value));
+          if (typeof result === 'number') {
+            adopted = result;
+          }
+        }
         break;
     }
-
-    if (!demoMode.value && key === 'ds3.gameMode') {
-      // The control centre waits 1500 ms after SET_GAME_MODE before its next
-      // command. The acknowledgement arrives before the DSP has reinitialised,
-      // so hold this setting busy and pause all other store-driven commands too.
-      deviceCommandQuietUntil = Date.now() + GAME_MODE_SETTLE_MS;
-      await waitForDeviceCommandWindow();
+    if (adopted !== undefined) {
+      value = adopted;
     }
 
     appendLog('info', `Set ${setting.label} to ${formatValue(setting, value)}`);
@@ -485,25 +508,6 @@ export async function writeSetting(key: string, value: SettingValue): Promise<vo
     // the ActionBar switch has to be told.
     if (key === 'ds3.upsample' && value === true) {
       await refreshEqState();
-    }
-
-    // Several DS3 setters acknowledge before the corresponding GET command has
-    // caught up. An immediate read used to restore the old value, creating the
-    // "tap twice" effect. Keep the optimistic value and confirm after settling.
-    //
-    // Game mode is also excluded because the control centre never issues
-    // GET_GAME_MODE after a set. An immediate confirmation used to pull the
-    // control back to "None".
-    const trustsEcho = key === 'ds3.uacMode' || key === 'ds3.gameMode';
-    if (demoMode.value || !trustsEcho) {
-      const previousTimer = confirmationTimers.get(key);
-      if (previousTimer) {
-        clearTimeout(previousTimer);
-      }
-      confirmationTimers.set(key, setTimeout(() => {
-        confirmationTimers.delete(key);
-        void refreshSetting(key);
-      }, 250));
     }
 
     if (restarting) {
@@ -528,7 +532,7 @@ export async function writeSetting(key: string, value: SettingValue): Promise<vo
   }
 
   // Drain whatever the user did while that was in flight. Recursive rather than
-  // looping so the queued write gets the whole path - confirmation read, restart
+  // looping so the queued write gets the whole path - adopted echo, restart
   // handling and all - and it terminates because only the newest value is kept.
   const queued = pendingWrites.get(key);
   if (queued !== undefined) {
@@ -539,7 +543,6 @@ export async function writeSetting(key: string, value: SettingValue): Promise<vo
 
 /** Re-read the global EQ state used by the ActionBar and EQ panel. */
 export async function refreshEqState(): Promise<void> {
-  await waitForDeviceCommandWindow();
   const controller = ds3;
   if (!controller) {
     return;
@@ -573,7 +576,6 @@ export async function refreshEqState(): Promise<void> {
  * audibly changes - which is indistinguishable from a broken EQ.
  */
 export async function writeEqEnabled(value: boolean): Promise<void> {
-  await waitForDeviceCommandWindow();
   const controller = ds3;
   if (!controller || inUac1.value) {
     return;
@@ -605,6 +607,25 @@ export function upsampleIsOn(): boolean {
 
 export function syncEqMode(mode: number): void {
   eqMode.value = mode;
+}
+
+/** Select and re-read an EQ preset as one worker-owned settling transaction. */
+export async function selectEqPreset(
+  mode: number,
+  bandCount: number,
+): Promise<EqPresetChangeResult> {
+  const controller = ds3;
+  if (!controller) {
+    throw new Error('The DS3 protocol is not connected');
+  }
+  if (!demoMode.value) {
+    return worker().selectEqPresetSettled(mode, bandCount);
+  }
+  await controller.setEqMode(mode);
+  return {
+    mode: await controller.getEqMode(mode),
+    bands: await controller.getEqBands(mode, bandCount),
+  };
 }
 
 export function formatValue(setting: Setting, value: SettingValue): string {
@@ -666,10 +687,6 @@ export function disconnect(cancelReconnect = true): void {
       reconnectFallbackTimer = undefined;
     }
   }
-  for (const timer of confirmationTimers.values()) {
-    clearTimeout(timer);
-  }
-  confirmationTimers.clear();
   // A queued write belongs to the session that is ending, not the next one.
   pendingWrites.clear();
   interactionHold.clear();

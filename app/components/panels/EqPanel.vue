@@ -94,7 +94,15 @@ import {
 } from '~/devices/ds3-protocol';
 import { curvePeak } from '~/devices/eq-curve';
 import { EQ_PRESET_NAMES } from '~/devices/fosi-ds3';
-import { activeDs3, logError, logInfo, store, syncEqMode, writeSetting } from '~/store/usb-store';
+import {
+  activeDs3,
+  logError,
+  logInfo,
+  selectEqPreset,
+  store,
+  syncEqMode,
+  writeSetting,
+} from '~/store/usb-store';
 
 type Band = Ds3EqBand & { q?: number };
 
@@ -306,22 +314,15 @@ async function selectPreset(value: number): Promise<void> {
   modeIndex.value = value;
   syncEqMode(value);
 
-  // Held across the whole sequence rather than per call: letting the controls come
-  // back to life for the 200 ms between the write and the read is exactly the
-  // flicker this flag exists to stop.
+  // Held across the worker's write, settle and read-back transaction.
   reloading.value = true;
   try {
-    await withDevice('Selecting EQ preset', (ds3) => ds3.setEqMode(value).then(() => undefined));
-
-    // The DS3 needs a moment after a mode change before its getters report the new
-    // preset; reading immediately returns the old curve.
-    await new Promise((resolve) => setTimeout(resolve, 200));
-
-    // Armed before the read, so it is consumed by the curve this read produces.
-    requestCurveAnimation();
-    await withDevice('Reading selected EQ preset', async (ds3) => {
-      preGain.value = (await ds3.getEqMode(value)).gain;
-      bands.value = await ds3.getEqBands(value, bandCount.value);
+    await withDevice('Selecting EQ preset', async () => {
+      const selected = await selectEqPreset(value, bandCount.value);
+      // Armed before assignment, so it is consumed by this replacement curve.
+      requestCurveAnimation();
+      preGain.value = selected.mode.gain;
+      bands.value = selected.bands;
     });
   } finally {
     reloading.value = false;

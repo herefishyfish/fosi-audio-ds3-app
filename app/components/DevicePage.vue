@@ -77,7 +77,6 @@ import SquareSwitch from './ui/SquareSwitch.vue';
 import { debugMode } from '~/config';
 import {
   disconnect,
-  refreshSetting,
   store,
   writeEqEnabled,
 } from '~/store/usb-store';
@@ -133,7 +132,6 @@ const tabColumns = computed(() => tabs.value.map(() => '*').join(', '));
 const title = computed(() => store.connectedDevice.value?.productName ?? localize('common.device'));
 const panelKey = computed(() => store.connectedDevice.value?.key ?? 'disconnected');
 const demoMode = store.demoMode;
-let volumePoll: ReturnType<typeof setTimeout> | undefined;
 let disconnectNavigation: ReturnType<typeof setTimeout> | undefined;
 let leaving = false;
 let preserveReconnectOnLeave = false;
@@ -194,29 +192,10 @@ function onAndroidBackPressed(args: ApplicationEventData): void {
   }
 }
 
-/**
- * The DS3 knob changes volume outside the app, so sample just that cheap scalar
- * setting while this screen is visible.
- *
- * Self-scheduling rather than `setInterval`: the read is a round trip to the USB
- * worker now, and a fixed interval would keep queueing reads behind one that is
- * taking its time until the backlog outlived the screen.
- */
-function scheduleVolumePoll(): void {
-  volumePoll = setTimeout(() => {
-    void refreshSetting('ds3.volume').finally(() => {
-      if (volumePoll !== undefined) {
-        scheduleVolumePoll();
-      }
-    });
-  }, 750);
-}
-
 onMounted(() => {
   if (isAndroid) {
     Application.android.on(Application.android.activityBackPressedEvent, onAndroidBackPressed);
   }
-  scheduleVolumePoll();
 });
 
 onUnmounted(() => {
@@ -224,11 +203,6 @@ onUnmounted(() => {
     Application.android.off(Application.android.activityBackPressedEvent, onAndroidBackPressed);
   }
   cancelDisconnectNavigation();
-  if (volumePoll) {
-    clearTimeout(volumePoll);
-  }
-  // Also the signal to the in-flight poll that it must not schedule another.
-  volumePoll = undefined;
 });
 
 /**

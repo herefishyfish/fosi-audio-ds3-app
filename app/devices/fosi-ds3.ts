@@ -119,12 +119,8 @@ export async function buildDs3Settings(ctx: SettingContext): Promise<Setting[]> 
     verified: true,
     help: `0-${DS3_VOLUME_MAX}`,
     format: (value) => `${Math.round(value)}`,
-    // The setters echo the value the device adopted, but the store re-reads to
-    // confirm anyway, so the echo is discarded rather than plumbed through.
     read: (context) => context.ds3!.getVolume(),
-    write: async (context, value) => {
-      await context.ds3!.setVolume(value);
-    },
+    write: (context, value) => context.ds3!.setVolume(value),
   });
 
   settings.push({
@@ -138,9 +134,7 @@ export async function buildDs3Settings(ctx: SettingContext): Promise<Setting[]> 
     // help: FILTER_MODES.map((mode) => `${mode.value} ${mode.label} - ${mode.description}`).join('\n'),
     options: FILTER_MODES.map((mode) => ({ label: mode.label, value: mode.value })),
     read: (context) => context.ds3!.getFilterMode(),
-    write: async (context, value) => {
-      await context.ds3!.setFilterMode(value);
-    },
+    write: (context, value) => context.ds3!.setFilterMode(value),
   });
 
   settings.push({
@@ -158,7 +152,7 @@ export async function buildDs3Settings(ctx: SettingContext): Promise<Setting[]> 
       if (value) {
         await context.ds3!.setEqEnable(false);
       }
-      await context.ds3!.setUpsample(value);
+      return context.ds3!.setUpsample(value);
     },
   });
 
@@ -175,9 +169,7 @@ export async function buildDs3Settings(ctx: SettingContext): Promise<Setting[]> 
       { label: 'High', value: 1 },
     ],
     read: (context) => context.ds3!.getGainMode(),
-    write: async (context, value) => {
-      await context.ds3!.setGainMode(value);
-    },
+    write: (context, value) => context.ds3!.setGainMode(value),
   });
 
   // Three states, not a toggle: the control centre clamps this to 0..2.
@@ -190,9 +182,7 @@ export async function buildDs3Settings(ctx: SettingContext): Promise<Setting[]> 
     help: 'UAC 1.0 only. Select normal playback, low-latency FPS mode, or virtual 7.1 processing.',
     options: ['None', 'FPS', '7.1'].map((label, value) => ({ label, value })),
     read: (context) => context.ds3!.getGameMode(),
-    write: async (context, value) => {
-      await context.ds3!.setGameMode(value);
-    },
+    write: (context, value) => context.ds3!.setGameMode(value),
   });
 
   // --- Read-only state ---

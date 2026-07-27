@@ -305,6 +305,15 @@ export interface Ds3Led {
   status: number;
 }
 
+export interface Ds3LedStatus {
+  index: number;
+  r: number;
+  g: number;
+  b: number;
+  status: number;
+  color: string;
+}
+
 export interface Ds3DeviceInfo {
   currentUacMode: number;
   currentUacModeName: string;
@@ -383,6 +392,7 @@ export type Ds3Controller = Pick<
   | 'setModeGainAndName'
   | 'getSampleFormat'
   | 'getFirmwareVersion'
+  | 'getLedStatus'
   | 'getLedSwitch'
   | 'setLedSwitch'
   | 'getCurrentUacMode'
@@ -995,6 +1005,21 @@ export class Ds3Client {
   getFirmwareVersion(): string {
     const payload = this.exchange(Ds3Command.GET_FIRMWARE_VERSION).payload;
     return [payload[0], payload[1], payload[2]].map(decodeVersionByte).join('.');
+  }
+
+  /** Reply is [ledIndex, red, green, blue, status], matching the control centre. */
+  getLedStatus(ledIndex = 0): Ds3LedStatus {
+    if (!Number.isInteger(ledIndex) || ledIndex < 0 || ledIndex > 7) {
+      throw new UsbError(`LED index ${ledIndex} is out of range (0-7)`);
+    }
+    const payload = this.exchange(Ds3Command.GET_LED_STATUS, (p) => {
+      p[0] = ledIndex;
+    }).payload;
+    const [index, r, g, b, status] = payload;
+    const color = `#${[r, g, b]
+      .map((channel) => channel.toString(16).padStart(2, '0'))
+      .join('')}`;
+    return { index, r, g, b, status, color };
   }
 
   /** Reply is [ledIndex, status] - the status is the second byte, not the first. */

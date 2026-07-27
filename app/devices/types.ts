@@ -49,7 +49,7 @@ interface SettingCommon {
 export interface SwitchSetting extends SettingCommon {
   kind: 'switch';
   read(ctx: SettingContext): Promise<boolean>;
-  write(ctx: SettingContext, value: boolean): Promise<void>;
+  write(ctx: SettingContext, value: boolean): Promise<boolean | void>;
 }
 
 export interface SliderSetting extends SettingCommon {
@@ -62,7 +62,7 @@ export interface SliderSetting extends SettingCommon {
   /** Override the default `value + unit` display. */
   format?(value: number): string;
   read(ctx: SettingContext): Promise<number>;
-  write(ctx: SettingContext, value: number): Promise<void>;
+  write(ctx: SettingContext, value: number): Promise<number | void>;
 }
 
 export interface ChoiceOption {
@@ -74,7 +74,7 @@ export interface ChoiceSetting extends SettingCommon {
   kind: 'choice';
   options: ChoiceOption[];
   read(ctx: SettingContext): Promise<number>;
-  write(ctx: SettingContext, value: number): Promise<void>;
+  write(ctx: SettingContext, value: number): Promise<number | void>;
 }
 
 /** Read-only text, for things like the negotiated sample rate. */
