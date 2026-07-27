@@ -5,9 +5,9 @@
       @navigatedTo="onNavigatedTo"
       @navigatingFrom="onNavigatingFrom"
     >
-      <ActionBar title="Fosi Control Center" />
+      <ActionBar title="Fosi Control Center" @tap="onActionBarTap" />
 
-      <GridLayout v-if="NO_DEBUG_MODE" rows="*, auto, auto, auto, *" class="p-6">
+      <GridLayout v-if="!debugMode" rows="*, auto, auto, auto, *" class="p-6">
         <Image
           row="1"
           src="~/assets/logo_icon.png"
@@ -158,7 +158,12 @@
 import { computed, watch, $navigateTo } from 'nativescript-vue';
 
 import DevicePage from './DevicePage.vue';
-import { NO_DEBUG_MODE } from '~/config';
+import {
+  DEBUG_UNLOCK_TAPS,
+  DEBUG_UNLOCK_WINDOW_MS,
+  debugMode,
+  toggleDebugMode,
+} from '~/config';
 import { isKnownDs3Device } from '~/devices/fosi-ds3';
 import { hex } from '~/usb/bytes';
 import { CLASS_AUDIO, className } from '~/usb/constants';
@@ -168,6 +173,7 @@ import {
   clearLog,
   connect,
   connectDemoDevice,
+  logInfo,
   refreshDevices,
   requestPermission,
   store,
@@ -208,7 +214,7 @@ async function onNavigatedTo(): Promise<void> {
   showingDevicePage = false;
   // Devices come and go while the app is backgrounded, and returning from the
   // device page should show a fresh list.
-  if (NO_DEBUG_MODE) {
+  if (!debugMode.value) {
     autoOpenAttempted.clear();
   }
   refreshDevices();
@@ -217,6 +223,38 @@ async function onNavigatedTo(): Promise<void> {
 
 function onNavigatingFrom(): void {
   homeVisible = false;
+  debugTaps = 0;
+}
+
+/**
+ * Ten taps on the action bar show the diagnostic UI, and ten more put it away.
+ *
+ * Deliberately unannounced and with no partial feedback: it exists so a log can be
+ * pulled off an install that is already misbehaving. The layout swapping underneath
+ * is the confirmation, in both directions.
+ */
+let debugTaps = 0;
+let lastDebugTapAt = 0;
+
+function onActionBarTap(): void {
+  const now = Date.now();
+  debugTaps = now - lastDebugTapAt > DEBUG_UNLOCK_WINDOW_MS ? 1 : debugTaps + 1;
+  lastDebugTapAt = now;
+
+  if (debugTaps < DEBUG_UNLOCK_TAPS) {
+    return;
+  }
+
+  debugTaps = 0;
+  toggleDebugMode();
+
+  if (debugMode.value) {
+    logInfo('Diagnostic UI shown.');
+    // The list is normally only read on page show, and this page is already shown.
+    refreshDevices();
+  } else {
+    logInfo('Diagnostic UI hidden.');
+  }
 }
 
 function showDevicePage(): void {
@@ -310,8 +348,8 @@ async function open(device: UsbDeviceInfo): Promise<boolean> {
   return false;
 }
 
-function openDemo(): void {
-  if (connectDemoDevice()) {
+async function openDemo(): Promise<void> {
+  if (await connectDemoDevice()) {
     showDevicePage();
   }
 }

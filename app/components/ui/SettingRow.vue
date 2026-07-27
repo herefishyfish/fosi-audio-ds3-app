@@ -19,12 +19,18 @@
       rows="auto"
       class="mt-1"
     >
+      <!--
+        Deliberately not disabled while a write is in flight. Volume writes go out
+        continuously during a drag and each one is a round trip to the USB worker,
+        so binding `isEnabled` to `busy` toggled the slider off and on under the
+        finger. Edits are optimistic and coalesced, so nothing is lost by staying
+        live, and the store refuses overlapping writes on its own.
+      -->
       <Slider
         col="0"
         :value="sliderValue"
         :minValue="slider.min"
         :maxValue="slider.max"
-        :isEnabled="!live.busy"
         @valueChange="onSliderChange"
       />
     </GridLayout>

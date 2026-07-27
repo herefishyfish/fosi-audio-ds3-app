@@ -3,12 +3,25 @@
     <ActionBar :title="title">
       <NavigationButton text="Back" @tap="goBack" />
       <ActionItem android.position="actionBar">
+        <!--
+          The DS3 ignores the EQ entirely in UAC 1.0. Greyed rather than removed:
+          the control vanishing on a mode switch reads as a bug, whereas a dead
+          one alongside the disabled EQ tab reads as "not here, but it exists".
+          The label needs muting explicitly - only the Switch greys itself.
+        -->
         <GridLayout columns="auto, auto" class="actionbar-eq">
-          <Label col="0" text="EQ" verticalAlignment="center" />
+          <Label
+            col="0"
+            text="EQ"
+            verticalAlignment="center"
+            :class="eqAvailable ? '' : 'muted'"
+          />
           <Switch
             col="1"
             width="44"
             :checked="store.eqEnabled.value"
+            :isEnabled="eqAvailable"
+            :color="eqSwitchColor"
             @checkedChange="onEqSwitch"
           />
         </GridLayout>
@@ -36,8 +49,9 @@
           :key="tab"
           :col="index"
           class="tab"
-          :class="active === tab ? 'tab-active' : ''"
+          :class="[active === tab ? 'tab-active' : '', tab === 'EQ' && !eqAvailable ? 'tab-disabled' : '']"
           :text="tab"
+          :isEnabled="tab !== 'EQ' || eqAvailable"
           @tap="active = tab"
         />
       </GridLayout>
@@ -59,7 +73,7 @@ import ConsolePanel from './panels/ConsolePanel.vue';
 import ControlsPanel from './panels/ControlsPanel.vue';
 import EqPanel from './panels/EqPanel.vue';
 import TopologyPanel from './panels/TopologyPanel.vue';
-import { NO_DEBUG_MODE } from '~/config';
+import { debugMode } from '~/config';
 import {
   disconnect,
   refreshSetting,
@@ -68,16 +82,47 @@ import {
 } from '~/store/usb-store';
 
 type Tab = 'Control' | 'EQ' | 'USB' | 'Console';
-const tabs: readonly Tab[] = NO_DEBUG_MODE
-  ? ['Control', 'EQ']
-  : ['Control', 'EQ', 'USB', 'Console'];
+
+// Computed, not a constant: the debug UI can be unlocked from Home while this page
+// is already open, and the USB and Console tabs should appear when it is.
+const tabs = computed<readonly Tab[]>(() =>
+  debugMode.value ? ['Control', 'EQ', 'USB', 'Console'] : ['Control', 'EQ'],
+);
 const active = ref<Tab>('Control');
-const tabColumns = computed(() => tabs.map(() => '*').join(', '));
+
+/**
+ * The EQ needs the vendor protocol and UAC 2.0.
+ *
+ * The UAC half is an observed hardware limit, not something the protocol reports:
+ * in UAC 1.0 the DS3 accepts every EQ command and changes nothing audible. Fosi's
+ * own control centre renders its EQ with no mode condition and has the same dead
+ * controls there, so the bundle is no guide - this was confirmed on hardware in
+ * both apps. Disabling the tab is better than offering an EQ that does nothing.
+ */
+const eqAvailable = computed(() => store.ds3Ready.value && !store.inUac1.value);
+
+/**
+ * Tint for the ActionBar EQ switch.
+ *
+ * Set as a property rather than left to CSS: the global `Switch { color: #FF4D00 }`
+ * rule applies whatever the enabled state, so a disabled switch kept the accent and
+ * still read as live. Same two tokens the EQ curve uses.
+ */
+const eqSwitchColor = computed(() => (eqAvailable.value ? '#FF4D00' : '#808080'));
+
+// Leaving the user stranded on a tab that just got disabled would be worse than
+// moving them, so fall back to Control if the DAC switches to UAC 2.0.
+watch(eqAvailable, (available) => {
+  if (!available && active.value === 'EQ') {
+    active.value = 'Control';
+  }
+});
+const tabColumns = computed(() => tabs.value.map(() => '*').join(', '));
 
 const title = computed(() => store.connectedDevice.value?.productName ?? 'Device');
 const panelKey = computed(() => store.connectedDevice.value?.key ?? 'disconnected');
 const demoMode = store.demoMode;
-let volumePoll: ReturnType<typeof setInterval> | undefined;
+let volumePoll: ReturnType<typeof setTimeout> | undefined;
 let disconnectNavigation: ReturnType<typeof setTimeout> | undefined;
 let leaving = false;
 let preserveReconnectOnLeave = false;
@@ -106,8 +151,11 @@ watch(
 );
 
 function onEqSwitch(event: { value: boolean }): void {
-  if (event.value !== store.eqEnabled.value) {
-    writeEqEnabled(event.value);
+  // `checkedChange` fires for programmatic assignment as well as taps, so a write
+  // must never be inferred from the event alone - check it against the value the
+  // device last reported, and refuse outright where the DAC would ignore it.
+  if (eqAvailable.value && event.value !== store.eqEnabled.value) {
+    void writeEqEnabled(event.value);
   }
 }
 
@@ -115,23 +163,48 @@ function returnToFirstTab(): boolean {
   if (!store.connectedDevice.value || active.value !== 'EQ') {
     return false;
   }
-  active.value = tabs[0] ?? 'Control';
+  active.value = tabs.value[0] ?? 'Control';
   return true;
 }
 
+function minimizeConnectedApp(): boolean {
+  if (!isAndroid || !store.connectedDevice.value || active.value !== 'Control') {
+    return false;
+  }
+  const activity =
+    Application.android.foregroundActivity ?? Application.android.startActivity;
+  return activity?.moveTaskToBack(true) ?? false;
+}
+
 function onAndroidBackPressed(event: AndroidActivityBackPressedEventData): void {
-  if (returnToFirstTab()) {
+  if (returnToFirstTab() || minimizeConnectedApp()) {
     event.cancel = true;
   }
+}
+
+/**
+ * The DS3 knob changes volume outside the app, so sample just that cheap scalar
+ * setting while this screen is visible.
+ *
+ * Self-scheduling rather than `setInterval`: the read is a round trip to the USB
+ * worker now, and a fixed interval would keep queueing reads behind one that is
+ * taking its time until the backlog outlived the screen.
+ */
+function scheduleVolumePoll(): void {
+  volumePoll = setTimeout(() => {
+    void refreshSetting('ds3.volume').finally(() => {
+      if (volumePoll !== undefined) {
+        scheduleVolumePoll();
+      }
+    });
+  }, 750);
 }
 
 onMounted(() => {
   if (isAndroid) {
     Application.android.on(Application.android.activityBackPressedEvent, onAndroidBackPressed);
   }
-  // The DS3 knob changes volume outside the app, so sample just that cheap
-  // scalar setting while this screen is visible.
-  volumePoll = setInterval(() => refreshSetting('ds3.volume'), 750);
+  scheduleVolumePoll();
 });
 
 onUnmounted(() => {
@@ -140,9 +213,10 @@ onUnmounted(() => {
   }
   cancelDisconnectNavigation();
   if (volumePoll) {
-    clearInterval(volumePoll);
-    volumePoll = undefined;
+    clearTimeout(volumePoll);
   }
+  // Also the signal to the in-flight poll that it must not schedule another.
+  volumePoll = undefined;
 });
 
 /**
@@ -157,7 +231,7 @@ function onLeaving(): void {
 }
 
 function goBack(): void {
-  if (returnToFirstTab()) {
+  if (returnToFirstTab() || minimizeConnectedApp()) {
     return;
   }
   $navigateBack();

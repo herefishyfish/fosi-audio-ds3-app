@@ -23,7 +23,10 @@ import {
   DS3_EQ_BAND_COUNT,
   DS3_HEADER,
   DS3_PAYLOAD_OFFSET,
+  DS3_DEFAULT_BAND,
+  DS3_DEFAULT_BAND_FREQUENCIES,
   DS3_REPORT_LENGTH,
+  DS3_UAC1_MODE,
   DS3_VOLUME_MAX,
   assertSafeCommand,
   emptyDs3DeviceInfo,
@@ -36,29 +39,36 @@ import { VENDOR_ID_XMOS } from './fosi-ds3';
 
 type MockBand = Ds3EqBand & { mode: number; q: number };
 
-/** Starting bands: the eight-band layout Fosi's editor opens with. */
-function defaultBands(mode: number): MockBand[] {
-  const layout: [number, number, number][] = [
-    // centre Hz, gain dB, Q
-    [32, -2, 0.7],
-    [125, -1, 0.71],
-    [500, 1, 0.71],
-    [1000, 3, 0.71],
-    [2000, 0, 1],
-    [4000, 4, 0.71],
-    [8000, 2, 0.71],
-    [16000, -2, 0.71],
-  ];
+/**
+ * Per-preset gain shapes, so demo mode behaves like a device with real presets -
+ * switching actually changes the curve, which is what the EQ animation keys off.
+ * Indices follow `EQ_PRESET_NAMES`; anything beyond falls back to flat.
+ */
+const PRESET_GAINS: Record<number, number[]> = {
+  0: [-2, -1, 1, 3, 0, 4, 2, -2], // Preset
+  1: [1, 2, 0, -1, 1, 3, 2, 1], // Jazz
+  2: [2, 1, 0, 2, 3, 2, 1, 0], // Pop
+  3: [5, 3, -1, -2, 0, 3, 4, 2], // Rock
+  4: [0, 1, 2, 1, 0, -1, 1, 2], // Classic
+  5: [4, 3, 1, 0, -1, 1, 2, 1], // R&B
+  6: [3, 0, -2, 2, 5, 4, 1, -1], // 3A Game
+};
 
-  return layout.map(([centerFreq, gain, q], index) => ({
+/** Starting bands: the eight-band layout Fosi's editor opens with. */
+function defaultBands(mode: number, bandCount = DS3_EQ_BAND_COUNT): MockBand[] {
+  const gains = PRESET_GAINS[mode] ?? [];
+  const frequencies =
+    DS3_DEFAULT_BAND_FREQUENCIES[bandCount] ?? DS3_DEFAULT_BAND_FREQUENCIES[DS3_EQ_BAND_COUNT];
+
+  return frequencies.map((centerFreq, index) => ({
     mode,
     bandIndex: index,
-    // 2 is Peaking, the type every band starts as.
-    filterType: 2,
+    filterType: DS3_DEFAULT_BAND.filterType,
     centerFreq,
-    q,
-    bandwidth: q,
-    gain,
+    // Preset shapes only cover the first eight; extra bands start flat.
+    q: DS3_DEFAULT_BAND.q,
+    bandwidth: DS3_DEFAULT_BAND.bandwidth,
+    gain: gains[index] ?? 0,
   }));
 }
 
@@ -75,8 +85,11 @@ export class MockDs3Client implements Ds3Controller {
   constructor(private log: (message: string) => void = () => undefined) {
     this.state = {
       ...emptyDs3DeviceInfo(),
+      // Mode 1 is UAC 1.0 on this device - see `DS3_UAC1_MODE`. Starting there
+      // means demo mode opens with game mode available, matching a DS3 out of the
+      // box.
       currentUacMode: 1,
-      currentUacModeName: 'UAC 2.0',
+      currentUacModeName: 'UAC 1.0',
       currentEqModeIndex: 7,
       eqEnable: true,
       eqModeCount: { total: PRESET_COUNT, predefined: FACTORY_PRESETS },
@@ -90,14 +103,18 @@ export class MockDs3Client implements Ds3Controller {
       dsdMode: 0,
       sampleRate: 48000,
       upsampleEnable: false,
-      firmwareVersion: '1.4.0',
+      firmwareVersion: '1.4.15',
     };
   }
 
-  private bands(mode: number): MockBand[] {
+  /**
+   * Bands for a mode, materialised at the count the caller expects. A custom
+   * preset asked for 32 must not come back with the 8 a previous call cached.
+   */
+  private bands(mode: number, bandCount = DS3_EQ_BAND_COUNT): MockBand[] {
     let bands = this.bandsByMode.get(mode);
-    if (!bands) {
-      bands = defaultBands(mode);
+    if (!bands || bands.length < bandCount) {
+      bands = defaultBands(mode, bandCount);
       this.bandsByMode.set(mode, bands);
     }
     return bands;
@@ -246,7 +263,7 @@ export class MockDs3Client implements Ds3Controller {
   }
 
   getEqBands(mode: number, bandCount = DS3_EQ_BAND_COUNT): Ds3EqBand[] {
-    return this.bands(mode)
+    return this.bands(mode, bandCount)
       .slice(0, bandCount)
       .map((band) => ({ ...band }));
   }
@@ -255,6 +272,26 @@ export class MockDs3Client implements Ds3Controller {
     this.bandsByMode.set(mode, defaultBands(mode));
     this.modeGain.set(mode, 0);
     return 0;
+  }
+
+  /** Default centre frequencies, flat - same contract as the real client. */
+  resetEqBandsToDefaults(mode: number, bandCount = DS3_EQ_BAND_COUNT): Ds3EqBand[] {
+    const frequencies =
+      DS3_DEFAULT_BAND_FREQUENCIES[bandCount] ?? DS3_DEFAULT_BAND_FREQUENCIES[DS3_EQ_BAND_COUNT];
+
+    const reset: MockBand[] = frequencies.map((centerFreq, bandIndex) => ({
+      mode,
+      bandIndex,
+      filterType: DS3_DEFAULT_BAND.filterType,
+      centerFreq,
+      q: DS3_DEFAULT_BAND.q,
+      bandwidth: DS3_DEFAULT_BAND.bandwidth,
+      gain: DS3_DEFAULT_BAND.gain,
+    }));
+
+    this.bandsByMode.set(mode, reset);
+    this.modeGain.set(mode, 0);
+    return reset.map((band) => ({ ...band }));
   }
 
   setModeGainAndName(mode: number, gain: number): void {
@@ -285,7 +322,7 @@ export class MockDs3Client implements Ds3Controller {
 
   setUacMode(mode: 0 | 1): void {
     this.state.currentUacMode = mode;
-    this.state.currentUacModeName = mode === 0 ? 'UAC 1.0' : 'UAC 2.0';
+    this.state.currentUacModeName = mode === DS3_UAC1_MODE ? 'UAC 1.0' : 'UAC 2.0';
   }
 
   reboot(): void {

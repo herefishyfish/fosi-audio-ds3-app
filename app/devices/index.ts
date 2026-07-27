@@ -20,9 +20,9 @@ export function isDs3(device: UsbDeviceInfo, topology: DeviceTopology): boolean 
  * Build the DS3's controls. Returns an empty list when the vendor protocol is
  * unavailable, which the UI reports rather than silently showing nothing.
  */
-export function buildSettings(ctx: SettingContext): Setting[] {
+export async function buildSettings(ctx: SettingContext): Promise<Setting[]> {
   try {
-    return buildDs3Settings(ctx);
+    return await buildDs3Settings(ctx);
   } catch (error) {
     ctx.log(
       `Could not read the DS3's controls: ${error instanceof Error ? error.message : String(error)}`,

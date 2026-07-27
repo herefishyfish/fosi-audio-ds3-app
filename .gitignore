@@ -2,6 +2,8 @@
 hooks/
 node_modules/
 platforms/
+tools/
+dist/
 
 # Logs
 logs

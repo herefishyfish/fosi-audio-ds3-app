@@ -47,11 +47,140 @@ export const DS3_REPORT_LENGTH = 63;
 /** Index of the first payload byte. */
 export const DS3_PAYLOAD_OFFSET = 2;
 /**
- * PEQ bands per mode. Firmware-dependent: newer builds expose more, and the
- * control centre picks between band counts by firmware version. `getEqBands()`
- * stops at the first band the device refuses, so this is only a ceiling.
+ * PEQ bands per mode.
+ *
+ * Not a single number. From the control centre:
+ *
+ *   getEqBandCount() { return checkFirmwareVersion('1.4.15') ? 32 : 8 }
+ *   const isCustom = modeIndex >= eqModeCount.predefined;
+ *   const bands    = isCustom ? getEqBandCount() : 8;
+ *
+ * So factory presets always have 8 bands, while custom presets have 32 on
+ * firmware 1.4.15 or newer. Reading only 8 of a 32-band custom preset leaves the
+ * other 24 invisible - and they still affect the sound, so the curve on screen
+ * stops matching what you hear.
  */
 export const DS3_EQ_BAND_COUNT = 8;
+/** Bands a custom preset has on new enough firmware. */
+export const DS3_EQ_BAND_COUNT_EXTENDED = 32;
+/** First firmware that gives custom presets the extended band count. */
+export const DS3_EXTENDED_BANDS_MIN_FIRMWARE = '1.4.15';
+
+/** Bands a given mode has, given the preset split and the firmware version. */
+export function eqBandCountForMode(
+  mode: number,
+  predefinedCount: number,
+  firmwareVersion: string | undefined,
+): number {
+  const isCustom = mode >= predefinedCount;
+  if (!isCustom) {
+    return DS3_EQ_BAND_COUNT;
+  }
+  return firmwareAtLeast(firmwareVersion, DS3_EXTENDED_BANDS_MIN_FIRMWARE)
+    ? DS3_EQ_BAND_COUNT_EXTENDED
+    : DS3_EQ_BAND_COUNT;
+}
+
+/**
+ * Value ranges the firmware accepts, from the control centre's `Eo`. Writes
+ * outside these are clamped rather than sent, since the device rejects the whole
+ * packet on an out-of-range field.
+ */
+export const DS3_BAND_LIMITS = {
+  centerFreq: { min: 20, max: 20000 },
+  gain: { min: -30, max: 30 },
+  q: { min: 0.1, max: 20 },
+} as const;
+
+/**
+ * Default centre frequencies a reset restores, keyed by band count.
+ *
+ * Verbatim from the control centre's `resetEqModeToDefaultFreqs`. The 32-band
+ * list really does end on 20000 twice - that is what the source contains, and
+ * trimming it would leave the last band unwritten.
+ */
+export const DS3_DEFAULT_BAND_FREQUENCIES: Record<number, number[]> = {
+  8: [32, 64, 125, 250, 500, 1000, 2000, 4000],
+  32: [
+    20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250,
+    1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000, 20000,
+  ],
+};
+
+/** What a reset writes into every band alongside its default frequency. */
+export const DS3_DEFAULT_BAND = {
+  /** 2 is Peaking. */
+  filterType: 2,
+  gain: 0,
+  q: 0.71,
+  bandwidth: 1,
+} as const;
+
+/**
+ * USB audio mode indices, as the device reports and accepts them.
+ *
+ * Counter-intuitively **0 is UAC 2.0 and 1 is UAC 1.0**. Straight from the control
+ * centre, which labels the value it holds:
+ *
+ *   currentUacMode === 1 ? "UAC 1.0" : currentUacMode === 0 ? "UAC 2.0" : ""
+ *
+ * and corroborated by its switch dialog: "Switching to {label} requires
+ * reconnecting the device" is raised with the *target* label, picked as
+ * `currentUacMode === 1 ? "UAC2.0" : "UAC1.0"`.
+ *
+ * Having these the wrong way round inverted every gate below - it put game mode in
+ * the one mode where the DAC ignores it, and hid the EQ from a mode that supports
+ * it. Do not "correct" them to the intuitive order.
+ */
+export const DS3_UAC2_MODE = 0;
+export const DS3_UAC1_MODE = 1;
+
+/**
+ * Availability gates, taken from the control centre's DS3 view.
+ *
+ * Its render function shows the filter control only when `currentUacMode === 0`
+ * and passes `showUpsampleSwitch = currentUacMode === 0 && firmware >= 1.4.9` -
+ * both **UAC 2.0**, per the mapping above. The game-mode selector is the converse,
+ * rendered behind `currentUacMode === 1`, i.e. **UAC 1.0**, which is what Fosi's
+ * own documentation says.
+ *
+ * The EQ is the exception the bundle gets wrong. Its EQ component is rendered with
+ * no mode condition, but on hardware the DS3 applies no EQ at all in UAC 1.0 - it
+ * accepts every command and changes nothing audible. Reproduced in Fosi's own web
+ * control centre, so this is the device, not either app. The EQ is treated as
+ * **UAC 2.0** here despite what the bundle implies.
+ *
+ * So the split is: UAC 1.0 gives you game mode, UAC 2.0 gives you everything else.
+ *
+ * Every one of these controls exists in the protocol regardless; the device simply
+ * ignores writes its current mode does not honour, without reporting an error.
+ * That silence is why each of these had to be found the hard way.
+ */
+/** Minimum firmware that exposes the upsample switch. */
+export const DS3_UPSAMPLE_MIN_FIRMWARE = '1.4.9';
+
+/**
+ * True when `current` is at least `required`, comparing dotted numeric versions.
+ * Mirrors the control centre's `checkFirmwareVersion`, including its behaviour of
+ * treating an unknown version as "not new enough".
+ */
+export function firmwareAtLeast(current: string | undefined, required: string): boolean {
+  if (!current) {
+    return false;
+  }
+
+  const parse = (value: string) => {
+    const parts = value.split('.').map((part) => parseInt(part, 10));
+    return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+  };
+
+  const [major, minor, patch] = parse(current);
+  const [reqMajor, reqMinor, reqPatch] = parse(required);
+
+  if (major !== reqMajor) return major > reqMajor;
+  if (minor !== reqMinor) return minor > reqMinor;
+  return patch >= reqPatch;
+}
 
 /** Volume range. The control centre clamps to this and warns above 50. */
 export const DS3_VOLUME_MAX = 60;
@@ -250,6 +379,7 @@ export type Ds3Controller = Pick<
   | 'setEqBand'
   | 'getEqBands'
   | 'resetEqBands'
+  | 'resetEqBandsToDefaults'
   | 'setModeGainAndName'
   | 'getSampleFormat'
   | 'getFirmwareVersion'
@@ -260,6 +390,64 @@ export type Ds3Controller = Pick<
   | 'reboot'
   | 'readAll'
 >;
+
+/**
+ * The same surface, as the UI actually sees it: every call a Promise.
+ *
+ * The protocol runs on a worker (see `~/workers/usb-worker.ts`), so nothing above
+ * this file gets a synchronous answer. Derived from `Ds3Controller` rather than
+ * written out, for the same reason `Ds3Controller` is derived from `Ds3Client` -
+ * one list of method names, no drift.
+ *
+ * `send` is the exception: its payload-filling callback cannot cross a thread, so
+ * the async form takes the bytes themselves.
+ */
+type Ds3ControllerSyncRest = Omit<Ds3Controller, 'send'>;
+
+export type Ds3ControllerAsync = {
+  [K in keyof Ds3ControllerSyncRest]: Ds3ControllerSyncRest[K] extends (...args: infer A) => infer R
+    ? (...args: A) => Promise<R>
+    : Ds3ControllerSyncRest[K];
+} & {
+  send(command: number, payload?: Uint8Array): Promise<void>;
+};
+
+/**
+ * Wrap a synchronous controller so it satisfies the async surface.
+ *
+ * For demo mode, which has no worker and no USB: `MockDs3Client` stays synchronous
+ * and in-process, and this makes it look like the real thing to the store. Written
+ * as a proxy rather than 30 hand-written wrappers so it cannot fall behind
+ * `Ds3Controller` either.
+ */
+export function promisifyController(controller: Ds3Controller): Ds3ControllerAsync {
+  const target = controller as unknown as Record<string, unknown>;
+
+  return new Proxy({} as Ds3ControllerAsync, {
+    get:
+      (_receiver, property: string) =>
+      (...args: unknown[]) => {
+        try {
+          if (property === 'send') {
+            const [command, payload] = args as [number, Uint8Array | undefined];
+            controller.send(
+              command,
+              payload ? (buffer) => buffer.set(payload.subarray(0, buffer.length)) : undefined,
+            );
+            return Promise.resolve();
+          }
+
+          const method = target[property];
+          if (typeof method !== 'function') {
+            throw new Error(`Unknown DS3 method "${property}"`);
+          }
+          return Promise.resolve((method as (...rest: unknown[]) => unknown).apply(controller, args));
+        } catch (error) {
+          return Promise.reject(error);
+        }
+      },
+  });
+}
 
 /** A decoded reply. `payload` is the bytes from offset 2 onwards. */
 export interface Ds3Reply {
@@ -709,16 +897,22 @@ export class Ds3Client {
     mode: number,
     band: { bandIndex: number; filterType: number; centerFreq: number; q: number; bandwidth?: number; gain: number },
   ): Ds3EqBand & { mode: number; q: number } {
+    const clamp = (value: number, limits: { min: number; max: number }) =>
+      Math.max(limits.min, Math.min(limits.max, value));
+
     return this.decodeBand(
       this.exchange(Ds3Command.SET_EQ_PARAMS, (p) => {
         const view = new DataView(p.buffer, p.byteOffset, p.byteLength);
         p[0] = mode & 0xff;
         p[1] = band.bandIndex & 0xff;
         p[2] = band.filterType & 0xff;
-        view.setFloat32(3, band.centerFreq, true);
-        view.setFloat32(7, band.q, true);
-        view.setFloat32(11, band.bandwidth ?? band.q, true);
-        view.setFloat32(15, band.gain, true);
+        // Clamped like the control centre does: an out-of-range float makes the
+        // device reject the packet outright rather than just ignore that field.
+        view.setFloat32(3, clamp(band.centerFreq, DS3_BAND_LIMITS.centerFreq), true);
+        view.setFloat32(7, clamp(band.q, DS3_BAND_LIMITS.q), true);
+        // Bandwidth is rounded to three decimals, matching their encoder.
+        view.setFloat32(11, Math.round((band.bandwidth ?? band.q) * 1000) / 1000, true);
+        view.setFloat32(15, clamp(band.gain, DS3_BAND_LIMITS.gain), true);
       }).payload,
     );
   }
@@ -760,6 +954,35 @@ export class Ds3Client {
         p[5 + i] = bytes.charCodeAt(i) & 0xff;
       }
     });
+  }
+
+  /**
+   * Restore a mode's bands to the default frequency layout, flat.
+   *
+   * This mirrors the control centre's `resetEqModeToDefaultFreqs`, which does not
+   * use the firmware's own RESET_EQ_PARAMS - it writes each band explicitly with
+   * the default centre frequency and everything else neutral (Peaking, 0 dB,
+   * Q 0.71). That is deterministic, where the firmware reset restores whatever the
+   * factory curve for that preset happened to be.
+   */
+  resetEqBandsToDefaults(mode: number, bandCount = DS3_EQ_BAND_COUNT): Ds3EqBand[] {
+    const frequencies =
+      DS3_DEFAULT_BAND_FREQUENCIES[bandCount] ?? DS3_DEFAULT_BAND_FREQUENCIES[DS3_EQ_BAND_COUNT];
+
+    const written: Ds3EqBand[] = [];
+    for (let bandIndex = 0; bandIndex < frequencies.length; bandIndex++) {
+      written.push(
+        this.setEqBand(mode, {
+          bandIndex,
+          filterType: DS3_DEFAULT_BAND.filterType,
+          centerFreq: frequencies[bandIndex],
+          q: DS3_DEFAULT_BAND.q,
+          bandwidth: DS3_DEFAULT_BAND.bandwidth,
+          gain: DS3_DEFAULT_BAND.gain,
+        }),
+      );
+    }
+    return written;
   }
 
   /** GET_SAMPLE_FORMAT replies with [uint32 LE rate, dsdMode]. */

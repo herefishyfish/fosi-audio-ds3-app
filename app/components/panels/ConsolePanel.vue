@@ -183,7 +183,7 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function sendDs3(readReply: boolean): void {
+async function sendDs3(readReply: boolean): Promise<void> {
   const ds3 = activeDs3();
   if (!ds3) {
     logError('The DS3 protocol is not connected.');
@@ -192,12 +192,14 @@ function sendDs3(readReply: boolean): void {
 
   try {
     const bytes = fromHex(payload.value);
-    // `Ds3Client.send` refuses the OTA range itself, so no check is needed here.
-    ds3.send(command.value, (p) => p.set(bytes.subarray(0, p.length)));
+    // The payload crosses to the worker as bytes rather than as the fill callback
+    // `Ds3Client.send` takes. The client still refuses the OTA range itself, so no
+    // check is needed here.
+    await ds3.send(command.value, bytes);
     logInfo(`DS3 -> ${hex(command.value)} [${toHex(bytes)}]`);
 
     if (readReply) {
-      const reply = ds3.receive(command.value);
+      const reply = await ds3.receive(command.value);
       logInfo(`DS3 <- ${hex(reply.command)} [${toHex(reply.payload.subarray(0, 16))}]`);
     }
   } catch (error) {
@@ -222,11 +224,11 @@ function currentHid() {
   return { interfaceNumber, client };
 }
 
-function claimHid(): void {
+async function claimHid(): Promise<void> {
   try {
     const { interfaceNumber, client } = currentHid();
     logInfo(
-      client.claim(true)
+      (await client.claim(true))
         ? `Claimed HID interface ${interfaceNumber}`
         : `Could not claim HID interface ${interfaceNumber}`,
     );
@@ -235,11 +237,11 @@ function claimHid(): void {
   }
 }
 
-function fetchReportDescriptor(): void {
+async function fetchReportDescriptor(): Promise<void> {
   try {
     const { interfaceNumber, client } = currentHid();
     const declared = hidInterfaces.value.find((hid) => hid.interfaceNumber === interfaceNumber);
-    const descriptor = client.reportDescriptor(declared?.reportDescriptorLength ?? 256);
+    const descriptor = await client.reportDescriptor(declared?.reportDescriptorLength ?? 256);
     logInfo(`HID ${interfaceNumber} report descriptor (${descriptor.length} bytes): ${toHex(descriptor)}`);
 
     const summaries = summariseReportDescriptor(descriptor).map(describeReport);
@@ -249,10 +251,10 @@ function fetchReportDescriptor(): void {
   }
 }
 
-function readInterrupt(): void {
+async function readInterrupt(): Promise<void> {
   try {
     const { interfaceNumber, client } = currentHid();
-    const data = client.readInterrupt(300);
+    const data = await client.readInterrupt(300);
     logInfo(
       data.length > 0
         ? `HID ${interfaceNumber} interrupt IN: [${toHex(data)}]`
@@ -263,7 +265,7 @@ function readInterrupt(): void {
   }
 }
 
-function getFeatureReport(): void {
+async function getFeatureReport(): Promise<void> {
   try {
     const { interfaceNumber, client } = currentHid();
     const id = parseHexNumber(reportId.value, 'Report ID');
@@ -271,7 +273,8 @@ function getFeatureReport(): void {
     if (length <= 0 || length > 1024) {
       throw new Error('Report length must be between 1 and 1024');
     }
-    logInfo(`HID ${interfaceNumber} feature ${hex(id)} -> [${toHex(client.getReport('feature', id, length))}]`);
+    const report = await client.getReport('feature', id, length);
+    logInfo(`HID ${interfaceNumber} feature ${hex(id)} -> [${toHex(report)}]`);
   } catch (error) {
     logError(message(error));
   }

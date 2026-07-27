@@ -12,6 +12,52 @@
         />
       </StackLayout> -->
 
+      <!--
+        Explain the missing controls rather than just hiding them. Both notices
+        describe why a control is absent rather than reporting a fault, so they are
+        dismissable for good - the dismissal is remembered across launches, see
+        `~/store/preferences.ts`. Anything describing an actual error is not.
+      -->
+      <StackLayout v-if="!inUac1Mode && !dismissedNotices.uac2Limited" class="panel">
+        <GridLayout columns="*, auto" rows="auto">
+          <Label col="0" class="section-title chip-warn" text="UAC 2.0 - no game mode" />
+          <Label
+            col="1"
+            class="chip dismiss"
+            text="Dismiss"
+            verticalAlignment="top"
+            @tap="dismissNotice(NOTICE.uac2Limited)"
+          />
+        </GridLayout>
+        <Label
+          class="text-sm muted"
+          text="UAC 2.0 gives you the EQ, the digital filter and upsampling. Game mode is UAC 1.0 only - switch USB audio mode below to use it."
+          textWrap="true"
+        />
+      </StackLayout>
+
+      <!-- The converse: what UAC 1.0 costs you. -->
+      <StackLayout
+        v-else-if="inUac1Mode && !dismissedNotices.uac1Limited"
+        class="panel"
+      >
+        <GridLayout columns="*, auto" rows="auto">
+          <Label col="0" class="section-title chip-warn" text="UAC 1.0 - game mode only" />
+          <Label
+            col="1"
+            class="chip dismiss"
+            text="Dismiss"
+            verticalAlignment="top"
+            @tap="dismissNotice(NOTICE.uac1Limited)"
+          />
+        </GridLayout>
+        <Label
+          class="text-sm muted"
+          text="UAC 1.0 gives you game mode, and nothing else. The EQ, the digital filter and upsampling all need UAC 2.0 - the DAC ignores them here without reporting an error. Volume and gain work in both."
+          textWrap="true"
+        />
+      </StackLayout>
+
       <StackLayout v-if="lastError" class="panel">
         <Label class="section-title" text="Last error" />
         <Label class="log-error text-sm" :text="lastError" textWrap="true" />
@@ -45,10 +91,17 @@ import { computed } from 'nativescript-vue';
 
 import SettingRow from '../ui/SettingRow.vue';
 import { fosiDs3Profile } from '~/devices';
+import {
+  DS3_UAC1_MODE,
+  DS3_UPSAMPLE_MIN_FIRMWARE,
+  firmwareAtLeast,
+} from '~/devices/ds3-protocol';
+import { NOTICE, dismissNotice, dismissedNotices } from '~/store/preferences';
 import type { LiveSetting } from '~/store/usb-store';
 import { refreshSetting, store, writeSetting } from '~/store/usb-store';
 
 const lastError = store.lastError;
+const inUac1Mode = computed(() => store.inUac1.value);
 const notes = computed(() => (store.isKnownDs3.value ? fosiDs3Profile.notes : []));
 
 /**
@@ -71,17 +124,41 @@ const GROUP_ORDER = ['Sound', 'Device'];
 let volumeWarningOpen = false;
 let pendingHighVolume: number | undefined;
 
+/**
+ * Controls the DS3 only honours in UAC 1.0.
+ *
+ * In UAC 2.0 the device responds to volume and gain only; the filter, upsampling,
+ * game mode and EQ all stop taking effect. Fosi's control centre agrees - it
+ * renders its filter control behind `currentUacMode === 0` and its upsample switch
+ * behind `currentUacMode === 0 && firmware >= 1.4.9`.
+ */
 const groups = computed(() => {
   const byName = new Map<string, LiveSetting[]>();
   const uac = store.settings.get('ds3.uacMode');
-  const gameModeAvailable = Boolean(uac && !uac.error && Number(uac.value) === 0);
+  const inUac1 = Boolean(uac && !uac.error && Number(uac.value) === DS3_UAC1_MODE);
+
+  const firmware = store.settings.get('ds3.firmware');
+  const firmwareVersion = firmware && !firmware.error ? String(firmware.value) : undefined;
+
+  // UAC 1.0 buys game mode and costs everything else. The EQ is gated on the tab
+  // rather than here, since it is not one of these rows.
+  const unavailable = new Set<string>();
+  if (inUac1) {
+    unavailable.add('ds3.filterMode');
+    unavailable.add('ds3.upsample');
+  } else {
+    unavailable.add('ds3.gameMode');
+    if (!firmwareAtLeast(firmwareVersion, DS3_UPSAMPLE_MIN_FIRMWARE)) {
+      unavailable.add('ds3.upsample');
+    }
+  }
 
   for (const key of store.settingOrder.value) {
     const live = store.settings.get(key);
     if (!live) {
       continue;
     }
-    if (key === 'ds3.gameMode' && !gameModeAvailable) {
+    if (unavailable.has(key)) {
       continue;
     }
     const groupName = CONTROL_LAYOUT[key]?.group ?? live.setting.group;
@@ -133,7 +210,7 @@ async function onWrite(key: string, value: number | boolean): Promise<void> {
       if (!accepted) {
         // Replace the live value so the native slider snaps back to the volume
         // the device still has.
-        refreshSetting(key);
+        await refreshSetting(key);
         return;
       }
       if (requestedVolume === undefined) {
@@ -147,7 +224,7 @@ async function onWrite(key: string, value: number | boolean): Promise<void> {
     if (Number(store.settings.get(key)?.value) === Number(value)) {
       return;
     }
-    const modeName = Number(value) === 0 ? 'UAC 1.0' : 'UAC 2.0';
+    const modeName = Number(value) === DS3_UAC1_MODE ? 'UAC 1.0' : 'UAC 2.0';
     const accepted = await confirm({
       title: `Switch to ${modeName}?`,
       message:
@@ -160,24 +237,6 @@ async function onWrite(key: string, value: number | boolean): Promise<void> {
     }
   }
 
-  if (key === 'ds3.gameMode') {
-    if (Number(store.settings.get(key)?.value) === Number(value)) {
-      return;
-    }
-    const modeNames = ['None', 'FPS', '7.1'];
-    const modeName = modeNames[Number(value)] ?? 'selected';
-    const accepted = await confirm({
-      title: `Switch to ${modeName} mode?`,
-      message:
-        'The DS3 must restart to keep this game mode. Audio playback will stop and the device will disconnect briefly while the app waits for it to reconnect.',
-      okButtonText: 'Change and restart',
-      cancelButtonText: 'Cancel',
-    });
-    if (!accepted) {
-      return;
-    }
-  }
-
-  writeSetting(key, value);
+  await writeSetting(key, value);
 }
 </script>

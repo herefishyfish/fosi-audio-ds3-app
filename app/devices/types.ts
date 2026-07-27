@@ -6,29 +6,25 @@
  * is given and never contains protocol knowledge, so adding a control is a
  * matter of adding a descriptor here or in a device profile.
  *
- * Reads and writes are synchronous because Android's `controlTransfer` is
- * blocking; the store wraps every call in error handling.
+ * Reads and writes are asynchronous because Android's `controlTransfer` is
+ * blocking and therefore runs on a worker - see `~/workers/usb-worker.ts`. The
+ * store wraps every call in error handling.
  */
 
 import type { DeviceTopology } from '~/usb/descriptors';
-import type { HidClient } from '~/usb/hid';
-import type { UsbDeviceInfo, UsbSession } from '~/usb';
-import type { Ds3Controller } from './ds3-protocol';
+import type { UsbDeviceInfo } from '~/usb';
+import type { Ds3ControllerAsync } from './ds3-protocol';
 
 /** Everything a setting needs in order to talk to the device. */
 export interface SettingContext {
   device: UsbDeviceInfo;
-  /** Absent in demo mode, where no USB session exists. */
-  session?: UsbSession;
   topology: DeviceTopology;
   /**
    * The DS3's vendor HID protocol - the only control path this app uses. Absent
-   * when the HID interface could not be found or claimed. In demo mode this is the
-   * in-memory fake from `./ds3-mock.ts`.
+   * when the HID interface could not be found or claimed. Backed by the USB worker,
+   * or in demo mode by the in-memory fake from `./ds3-mock.ts`.
    */
-  ds3?: Ds3Controller;
-  /** One client per HID interface found, keyed by interface number. */
-  hid: Map<number, HidClient>;
+  ds3?: Ds3ControllerAsync;
   /** Append a line to the on-screen transfer log. */
   log(message: string): void;
 }
@@ -52,8 +48,8 @@ interface SettingCommon {
 
 export interface SwitchSetting extends SettingCommon {
   kind: 'switch';
-  read(ctx: SettingContext): boolean;
-  write(ctx: SettingContext, value: boolean): void;
+  read(ctx: SettingContext): Promise<boolean>;
+  write(ctx: SettingContext, value: boolean): Promise<void>;
 }
 
 export interface SliderSetting extends SettingCommon {
@@ -65,8 +61,8 @@ export interface SliderSetting extends SettingCommon {
   unit?: string;
   /** Override the default `value + unit` display. */
   format?(value: number): string;
-  read(ctx: SettingContext): number;
-  write(ctx: SettingContext, value: number): void;
+  read(ctx: SettingContext): Promise<number>;
+  write(ctx: SettingContext, value: number): Promise<void>;
 }
 
 export interface ChoiceOption {
@@ -77,14 +73,14 @@ export interface ChoiceOption {
 export interface ChoiceSetting extends SettingCommon {
   kind: 'choice';
   options: ChoiceOption[];
-  read(ctx: SettingContext): number;
-  write(ctx: SettingContext, value: number): void;
+  read(ctx: SettingContext): Promise<number>;
+  write(ctx: SettingContext, value: number): Promise<void>;
 }
 
 /** Read-only text, for things like the negotiated sample rate. */
 export interface InfoSetting extends SettingCommon {
   kind: 'info';
-  read(ctx: SettingContext): string;
+  read(ctx: SettingContext): Promise<string>;
 }
 
 export type Setting = SwitchSetting | SliderSetting | ChoiceSetting | InfoSetting;
@@ -112,5 +108,5 @@ export interface DeviceProfile {
    * Controls specific to this device, appended after the generic audio-class
    * ones. Throwing here is caught and surfaced rather than crashing the screen.
    */
-  extraSettings?(ctx: SettingContext): Setting[];
+  extraSettings?(ctx: SettingContext): Promise<Setting[]>;
 }
