@@ -7,7 +7,7 @@
     >
       <ActionBar title="Fosi Control Center" @tap="onActionBarTap" />
 
-      <GridLayout v-if="!debugMode" rows="*, auto, auto, auto, *" class="p-6">
+      <GridLayout v-if="!debugMode" rows="*, auto, auto, auto, auto, *" class="p-6">
         <Image
           row="1"
           src="~/assets/logo_icon.png"
@@ -27,6 +27,14 @@
           :text="connectionStatus"
           textAlignment="center"
           textWrap="true"
+        />
+        <Button
+          v-if="backendAvailable && attachedDs3"
+          row="4"
+          class="mt-4"
+          text="Connect to DS3"
+          :isEnabled="!connecting && !scanning"
+          @tap="retryConnection"
         />
       </GridLayout>
 
@@ -188,6 +196,9 @@ const devices = store.devices;
 const scanning = store.scanning;
 const connecting = store.connecting;
 const log = store.log;
+const attachedDs3 = computed(() =>
+  devices.value.find((device) => isKnownDs3Device(device)),
+);
 const connectionStatus = computed(() => {
   if (connecting.value) {
     return 'Connecting to DS3...';
@@ -294,6 +305,12 @@ async function maybeOpenDs3(): Promise<void> {
   } finally {
     openingKey = undefined;
   }
+}
+
+async function retryConnection(): Promise<void> {
+  autoOpenAttempted.clear();
+  refreshDevices();
+  await maybeOpenDs3();
 }
 
 watch(
