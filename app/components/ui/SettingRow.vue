@@ -55,9 +55,12 @@
         <Button
           v-for="(option, index) in choice.options"
           :key="option.value"
-          :col="index"
+          :col="choiceColumn(index)"
           class="choice-segment"
-          :class="option.value === Number(live.value) ? 'on' : ''"
+          :class="[
+            option.value === Number(live.value) ? 'on' : '',
+            live.setting.key === 'ds3.uacMode' ? 'uac-mode-button' : '',
+          ]"
           :isEnabled="!live.busy"
           @tap="emit('write', live.setting.key, option.value)"
         >{{ settingText(option.label) }}</Button>
@@ -107,7 +110,15 @@ const emit = defineEmits<{ (event: 'write', key: string, value: number | boolean
 
 const slider = computed(() => props.live.setting as SliderSetting);
 const choice = computed(() => props.live.setting as ChoiceSetting);
-const choiceColumns = computed(() => choice.value.options.map(() => '*').join(', '));
+const choiceColumns = computed(() =>
+  props.live.setting.key === 'ds3.uacMode'
+    ? '*, 10, *'
+    : choice.value.options.map(() => '*').join(', '),
+);
+
+function choiceColumn(index: number): number {
+  return props.live.setting.key === 'ds3.uacMode' ? index * 2 : index;
+}
 
 function settingText(text: string): string {
   const key = `settings.${text}`;
