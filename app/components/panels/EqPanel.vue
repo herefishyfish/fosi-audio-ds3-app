@@ -184,6 +184,7 @@ const {
   setFrequency: onFreq,
   setQ: onQ,
   setPreGain: onPreGain,
+  discardPending: discardPendingEdits,
   dispose: disposeEdits,
 } = useEqBandEdits({
   bands,
@@ -340,18 +341,14 @@ async function choosePreset(): Promise<void> {
   }
 }
 
-/**
- * Flatten the current mode: default centre frequencies, everything else neutral.
- *
- * Uses the explicit per-band write rather than the firmware's RESET_EQ_PARAMS,
- * matching the control centre. The firmware reset restores that preset's factory
- * curve, which is not what "reset" means here - we want the default frequency
- * layout at 0 dB.
- */
+/** Restore the selected mode using the firmware's RESET_EQ_PARAMS command. */
 async function resetBands(): Promise<void> {
+  // A coalesced edit sent after the reset would partially restore the old curve.
+  discardPendingEdits();
   requestCurveAnimation();
   await withDevice('Resetting EQ bands', async (ds3) => {
-    await ds3.resetEqBandsToDefaults(modeIndex.value, bandCount.value);
+    await ds3.resetEqBands(modeIndex.value);
+    preGain.value = (await ds3.getEqMode(modeIndex.value)).gain;
     bands.value = await ds3.getEqBands(modeIndex.value, bandCount.value);
   }, { replacesCurve: true });
 }
