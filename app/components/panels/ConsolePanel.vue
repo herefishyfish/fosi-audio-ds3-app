@@ -2,116 +2,110 @@
   <ScrollView>
     <StackLayout class="p-3">
       <StackLayout class="panel">
-        <Label class="section-title" text="Read before you write" />
+        <Label class="section-title">{{ localize('console.readBeforeWrite') }}</Label>
         <Label
           class="text-sm muted"
-          text="Reads are safe. Writes are not. Every DS3 command below came from Fosi's own control centre, so the settings range is known-good - but an unknown command byte is not."
           textWrap="true"
-        />
+        >{{ localize('console.warning') }}</Label>
         <Label
           class="text-sm chip chip-warn mt-2"
-          :text="`Blocked: commands ${unsafeRangeLabel} (${unsafeNames}).`"
           textWrap="true"
-        />
+        >{{ localize('console.blocked', unsafeRangeLabel, unsafeNames) }}</Label>
       </StackLayout>
 
       <!-- DS3 protocol console: send a named command with a hex payload. -->
       <StackLayout class="panel">
-        <Label class="section-title" text="DS3 command" />
+        <Label class="section-title">{{ localize('console.commandTitle') }}</Label>
         <Label
           v-if="!ds3Ready"
           class="text-sm log-error"
-          text="The DS3 protocol is not connected."
           textWrap="true"
-        />
+        >{{ localize('console.notConnected') }}</Label>
 
         <template v-else>
-          <Label class="muted text-xs" text="Command" />
+          <Label class="muted text-xs">{{ localize('console.command') }}</Label>
           <WrapLayout class="mb-2">
             <Button
               v-for="entry in readCommands"
               :key="entry.name"
               class="mr-1 mb-1"
               :class="entry.value === command ? 'on' : ''"
-              :text="entry.label"
               @tap="command = entry.value"
-            />
+            >{{ entry.label }}</Button>
           </WrapLayout>
 
-          <Label class="muted text-xs" text="Payload (hex, written from byte 2)" />
+          <Label class="muted text-xs">{{ localize('console.payload') }}</Label>
           <TextField v-model="payload" hint="00" autocapitalizationType="none" />
 
-          <Label class="mono muted mt-2" :text="packetPreview" textWrap="true" />
+          <Label class="mono muted mt-2" textWrap="true">{{ packetPreview }}</Label>
 
           <WrapLayout class="mt-2">
-            <Button class="mr-1 on" text="Send + read reply" @tap="sendDs3(true)" />
-            <Button class="ghost" text="Send only" @tap="sendDs3(false)" />
+            <Button class="mr-1 on" @tap="sendDs3(true)">{{ localize('console.sendRead') }}</Button>
+            <Button class="ghost" @tap="sendDs3(false)">{{ localize('console.sendOnly') }}</Button>
           </WrapLayout>
         </template>
       </StackLayout>
 
       <!-- Raw HID, for when the protocol layer itself is suspect. -->
       <StackLayout v-if="hidInterfaces.length > 0" class="panel">
-        <Label class="section-title" text="Raw HID" />
+        <Label class="section-title">{{ localize('console.rawHid') }}</Label>
         <WrapLayout class="mb-2">
           <Button
             v-for="hid in hidInterfaces"
             :key="hid.interfaceNumber"
             class="mr-1 mb-1"
             :class="hid.interfaceNumber === selectedHid ? 'on' : ''"
-            :text="`Interface ${hid.interfaceNumber}`"
             @tap="selectHid(hid.interfaceNumber)"
-          />
+          >{{ localize('console.interface', String(hid.interfaceNumber)) }}</Button>
         </WrapLayout>
 
         <WrapLayout>
-          <Button class="mr-1 mb-1" text="Claim" @tap="claimHid" />
-          <Button class="mr-1 mb-1" text="Report descriptor" @tap="fetchReportDescriptor" />
-          <Button class="mr-1 mb-1" text="Read interrupt IN" @tap="readInterrupt" />
+          <Button class="mr-1 mb-1" @tap="claimHid">{{ localize('console.claim') }}</Button>
+          <Button class="mr-1 mb-1" @tap="fetchReportDescriptor">{{ localize('console.reportDescriptor') }}</Button>
+          <Button class="mr-1 mb-1" @tap="readInterrupt">{{ localize('console.readInterrupt') }}</Button>
         </WrapLayout>
 
         <Label
           v-if="reportSummaries.length > 0"
           class="mono muted mt-2"
-          :text="reportSummaries.join('\n')"
           textWrap="true"
-        />
+        >{{ reportSummaries.join('\n') }}</Label>
 
         <StackLayout class="divider" />
 
         <GridLayout columns="*, *" rows="auto">
           <StackLayout col="0" class="mr-2">
-            <Label class="muted text-xs" text="Report ID (hex)" />
+            <Label class="muted text-xs">{{ localize('console.reportId') }}</Label>
             <TextField v-model="reportId" hint="01" autocapitalizationType="none" />
           </StackLayout>
           <StackLayout col="1">
-            <Label class="muted text-xs" text="Length to read" />
+            <Label class="muted text-xs">{{ localize('console.length') }}</Label>
             <TextField v-model="reportLength" hint="63" keyboardType="number" />
           </StackLayout>
         </GridLayout>
 
-        <Button class="mt-2" text="Get feature report" @tap="getFeatureReport" />
+        <Button class="mt-2" @tap="getFeatureReport">{{ localize('console.getFeature') }}</Button>
       </StackLayout>
 
       <StackLayout class="panel">
-        <Label class="section-title" text="Log" />
+        <Label class="section-title">{{ localize('console.log') }}</Label>
         <StackLayout>
           <Label
             v-for="entry in reversedLog"
             :key="entry.at + entry.message"
             class="mono"
             :class="entry.level === 'error' ? 'log-error' : 'muted'"
-            :text="`${time(entry.at)}  ${entry.message}`"
             textWrap="true"
-          />
+          >{{ `${time(entry.at)}  ${entry.message}` }}</Label>
         </StackLayout>
-        <Button class="mt-2" text="Clear log" @tap="clearLog" />
+        <Button class="mt-2" @tap="clearLog">{{ localize('console.clearLog') }}</Button>
       </StackLayout>
     </StackLayout>
   </ScrollView>
 </template>
 
 <script setup lang="ts">
+import { localize } from '~/localization';
 import { computed, ref } from 'nativescript-vue';
 
 import {

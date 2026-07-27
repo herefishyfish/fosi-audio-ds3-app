@@ -1,0 +1,15 @@
+{
+  "app.name": "Fosi DS3",
+  "language": {
+    "system": "System language",
+    "auto": "Auto",
+    "title": "Language",
+    "changedTitle": "Language changed",
+    "restart": "Restart the app to apply the new language.",
+    "done": "Done"
+  },
+  "topology": {
+    "recognised": "Recognised as a Fosi Audio DS3",
+    "notRecognised": "Not a recognised DS3"
+  }
+}

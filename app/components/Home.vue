@@ -5,7 +5,7 @@
       @navigatedTo="onNavigatedTo"
       @navigatingFrom="onNavigatingFrom"
     >
-      <ActionBar title="Fosi Control Center" @tap="onActionBarTap" />
+      <ActionBar :title="localize('app.name')" @tap="onActionBarTap" />
 
       <GridLayout v-if="!debugMode" rows="*, auto, auto, auto, auto, *" class="p-6">
         <Image
@@ -18,43 +18,43 @@
         <Label
           row="2"
           class="text-lg font-semibold"
-          text="Connect your Fosi Audio DS3"
           textAlignment="center"
-        />
+        >{{ localize('home.connectTitle') }}</Label>
         <Label
           row="3"
           class="muted mt-2"
-          :text="connectionStatus"
           textAlignment="center"
           textWrap="true"
-        />
+        >{{ connectionStatus }}</Label>
         <Button
           v-if="backendAvailable && attachedDs3"
           row="4"
           class="mt-4"
-          text="Connect to DS3"
           :isEnabled="!connecting && !scanning"
           @tap="retryConnection"
-        />
+        >{{ localize('home.connect') }}</Button>
       </GridLayout>
 
       <ScrollView v-else>
         <StackLayout class="p-4">
-          <GridLayout columns="*, auto, auto" class="mb-3">
+          <GridLayout columns="*, auto, auto, auto" class="mb-3">
             <Label
               col="0"
               class="muted text-sm"
               verticalAlignment="center"
-              :text="scanning ? 'Scanning...' : `${devices.length} attached`"
-            />
+            >{{ scanning ? localize('home.scanning') : localize('home.attached', String(devices.length)) }}</Label>
             <Button
               col="1"
               class="ghost mr-2"
-              text="Demo"
+              @tap="chooseLanguage"
+            >{{ currentLocaleName }}</Button>
+            <Button
+              col="2"
+              class="ghost mr-2"
               :isEnabled="!connecting"
               @tap="openDemo"
-            />
-            <Button col="2" text="Scan" :isEnabled="!scanning" @tap="refreshDevices" />
+            >{{ localize('home.demo') }}</Button>
+            <Button col="3" :isEnabled="!scanning" @tap="refreshDevices">{{ localize('home.scan') }}</Button>
           </GridLayout>
 
           <!--
@@ -63,29 +63,27 @@
             values for a real device.
           -->
           <StackLayout class="panel">
-            <Label class="section-title" text="Demo mode" />
+            <Label class="section-title">{{ localize('home.demoMode') }}</Label>
             <Label
               class="text-sm muted"
-              text="Opens a simulated DS3 with in-memory state - every control, the EQ curve and the console work, but nothing is sent over USB. Use it on an emulator, or to look around without the DAC plugged in."
               textWrap="true"
-            />
+            >{{ localize('home.demoHelp') }}</Label>
           </StackLayout>
 
           <!-- Platform / hardware cannot do this at all. -->
-          <StackLayout v-if="!backendAvailable" class="panel"><Label class="section-title" text="USB unavailable" />
-            <Label class="text-sm" :text="unavailableReason" textWrap="true" />
+          <StackLayout v-if="!backendAvailable" class="panel"><Label class="section-title">{{ localize('home.usbUnavailable') }}</Label>
+            <Label class="text-sm" textWrap="true">{{ unavailableReason }}</Label>
           </StackLayout>
 
           <template v-else>
-            <StackLayout v-if="devices.length === 0" class="panel"><Label class="section-title" text="Nothing attached" />
+            <StackLayout v-if="devices.length === 0" class="panel"><Label class="section-title">{{ localize('home.nothingAttached') }}</Label>
               <Label
                 class="text-sm muted"
-                text="Plug the DAC into this phone with a USB OTG adapter, then tap Scan. Android will ask for permission the first time."
                 textWrap="true"
-              />
+              >{{ localize('home.nothingAttachedHelp') }}</Label>
             </StackLayout>
 
-            <StackLayout v-else class="panel"><Label class="section-title" :text="`${devices.length} attached device${devices.length === 1 ? '' : 's'}`" />
+            <StackLayout v-else class="panel"><Label class="section-title">{{ localize('home.attachedDevices', String(devices.length)) }}</Label>
               <StackLayout>
                 <StackLayout v-for="(device, index) in devices" :key="device.key">
                   <StackLayout v-if="index > 0" class="divider" />
@@ -95,39 +93,34 @@
                       col="0"
                       row="0"
                       class="text-base font-semibold"
-                      :text="deviceTitle(device)"
                       textWrap="true"
-                    />
+                    >{{ deviceTitle(device) }}</Label>
                     <Label
                       col="1"
                       row="0"
                       verticalAlignment="center"
                       :class="device.hasPermission ? 'chip chip-on' : 'chip chip-warn'"
-                      :text="device.hasPermission ? 'granted' : 'no access'"
-                    />
+                    >{{ device.hasPermission ? localize('home.granted') : localize('home.noAccess') }}</Label>
 
                     <Label
                       col="0"
                       colSpan="2"
                       row="1"
                       class="mono muted mt-1"
-                      :text="deviceSubtitle(device)"
                       textWrap="true"
-                    />
+                    >{{ deviceSubtitle(device) }}</Label>
 
                     <WrapLayout col="0" colSpan="2" row="2" class="mt-2">
                       <Button
                         class="on mr-2 mb-1"
-                        :text="isAudioDevice(device) ? 'Open' : 'Open anyway'"
                         :isEnabled="!connecting"
                         @tap="open(device)"
-                      />
+                      >{{ isAudioDevice(device) ? localize('home.open') : localize('home.openAnyway') }}</Button>
                       <Button
                         v-if="!device.hasPermission"
                         class="mr-2 mb-1"
-                        text="Request access"
                         @tap="requestPermission(device)"
-                      />
+                      >{{ localize('home.requestAccess') }}</Button>
                     </WrapLayout>
                   </GridLayout>
                 </StackLayout>
@@ -143,18 +136,17 @@
             </StackLayout> -->
           </template>
 
-          <StackLayout v-if="log.length > 0" class="panel"><Label class="section-title" text="Activity" />
+          <StackLayout v-if="log.length > 0" class="panel"><Label class="section-title">{{ localize('home.activity') }}</Label>
             <StackLayout>
               <Label
                 v-for="entry in recentLog"
                 :key="entry.at + entry.message"
                 class="mono"
                 :class="entry.level === 'error' ? 'log-error' : 'muted'"
-                :text="`${time(entry.at)}  ${entry.message}`"
                 textWrap="true"
-              />
+              >{{ `${time(entry.at)}  ${entry.message}` }}</Label>
             </StackLayout>
-            <Button class="mt-2" text="Clear" @tap="clearLog" />
+            <Button class="mt-2" @tap="clearLog">{{ localize('common.clear') }}</Button>
           </StackLayout>
         </StackLayout>
       </ScrollView>
@@ -163,7 +155,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch, $navigateTo } from 'nativescript-vue';
+import { action, alert } from '@nativescript/core';
+import { computed, ref, watch, $navigateTo } from 'nativescript-vue';
 
 import DevicePage from './DevicePage.vue';
 import {
@@ -178,6 +171,16 @@ import { CLASS_AUDIO, className } from '~/usb/constants';
 import type { UsbDeviceInfo } from '~/usb';
 import { usb } from '~/usb';
 import {
+  LOCALE_SYSTEM,
+  SUPPORTED_LOCALES,
+  localeName,
+  localePreference,
+  localeShortName,
+  localize,
+  setLocalePreference,
+  type LocalePreference,
+} from '~/localization';
+import {
   clearLog,
   connect,
   connectDemoDevice,
@@ -190,7 +193,7 @@ import {
 const backend = usb();
 const backendAvailable = backend.available;
 const unavailableReason =
-  backend.unavailableReason ?? 'USB host access is not available on this device.';
+  backend.unavailableReason ?? localize('home.usbUnavailableFallback');
 
 const devices = store.devices;
 const scanning = store.scanning;
@@ -201,16 +204,40 @@ const attachedDs3 = computed(() =>
 );
 const connectionStatus = computed(() => {
   if (connecting.value) {
-    return 'Connecting to DS3...';
+    return localize('home.connecting');
   }
   if (scanning.value) {
-    return 'Looking for a DS3...';
+    return localize('home.looking');
   }
   if (store.lastError.value) {
     return store.lastError.value;
   }
-  return 'Waiting for a DS3 to be connected by USB';
+  return localize('home.waiting');
 });
+const selectedLocale = ref<LocalePreference>(localePreference());
+const currentLocaleName = computed(() => localeShortName(selectedLocale.value));
+
+async function chooseLanguage(): Promise<void> {
+  const locales: LocalePreference[] = [LOCALE_SYSTEM, ...SUPPORTED_LOCALES];
+  const labels = locales.map(localeName);
+  const selected = await action({
+    title: localize('language.title'),
+    cancelButtonText: localize('common.cancel'),
+    actions: labels,
+  });
+  const locale = locales[labels.indexOf(selected)];
+  if (!locale || locale === selectedLocale.value) {
+    return;
+  }
+
+  setLocalePreference(locale);
+  selectedLocale.value = locale;
+  await alert({
+    title: localize('language.changedTitle'),
+    message: localize('language.restart'),
+    okButtonText: localize('language.done'),
+  });
+}
 
 /** Newest first, capped - the full history lives on the console screen. */
 const recentLog = computed(() => [...log.value].slice(-8).reverse());
@@ -339,7 +366,7 @@ function deviceTitle(device: UsbDeviceInfo): string {
   if (name && maker && !name.toLowerCase().startsWith(maker.toLowerCase())) {
     return `${maker} ${name}`;
   }
-  return name || maker || 'Unnamed USB device';
+  return name || maker || localize('home.unnamedDevice');
 }
 
 function deviceSubtitle(device: UsbDeviceInfo): string {
@@ -347,7 +374,7 @@ function deviceSubtitle(device: UsbDeviceInfo): string {
     .map((iface) => className(iface.interfaceClass))
     .filter((name, index, all) => all.indexOf(name) === index)
     .join(', ');
-  return `${hex(device.vendorId, 4)}:${hex(device.productId, 4)}  ${classes || 'no interfaces reported'}`;
+  return `${hex(device.vendorId, 4)}:${hex(device.productId, 4)}  ${classes || localize('home.noInterfaces')}`;
 }
 
 function isAudioDevice(device: UsbDeviceInfo): boolean {

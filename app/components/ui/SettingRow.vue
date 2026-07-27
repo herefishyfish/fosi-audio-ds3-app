@@ -2,14 +2,13 @@
   <StackLayout class="mb-4">
     <!-- Header: label on the left, live value on the right. -->
     <GridLayout columns="*, auto" rows="auto">
-      <Label col="0" class="text-base" :text="live.setting.label" textWrap="true" />
+      <Label col="0" class="text-base" textWrap="true">{{ settingLabel }}</Label>
       <Label
         col="1"
         class="muted text-sm"
         verticalAlignment="center"
-        :text="valueText"
         v-if="live.setting.kind !== 'switch'"
-      />
+      >{{ valueText }}</Label>
     </GridLayout>
 
     <!-- Slider -->
@@ -37,7 +36,7 @@
 
     <!-- Switch -->
     <GridLayout v-else-if="live.setting.kind === 'switch'" columns="*, auto" rows="auto">
-      <Label col="0" class="muted text-sm" :text="valueText" verticalAlignment="center" />
+      <Label col="0" class="muted text-sm" verticalAlignment="center">{{ valueText }}</Label>
       <Switch
         col="1"
         :checked="Boolean(live.value)"
@@ -59,47 +58,43 @@
           :col="index"
           class="choice-segment"
           :class="option.value === Number(live.value) ? 'on' : ''"
-          :text="option.label"
           :isEnabled="!live.busy"
           @tap="emit('write', live.setting.key, option.value)"
-        />
+        >{{ settingText(option.label) }}</Button>
       </GridLayout>
 
       <!-- Long lists still use a native action menu instead of wrapping. -->
       <Button
         v-else
         class="choice-button mt-1"
-        :text="valueText"
         :isEnabled="!live.busy"
         @tap="chooseOption"
-      />
+      >{{ valueText }}</Button>
     </template>
 
     <!-- Info: multi-line read-only text. -->
     <Label
       v-else
       class="mono muted mt-1"
-      :text="String(live.value) || '-'"
       textWrap="true"
-    />
+    >{{ String(live.value) || '-' }}</Label>
 
     <Label
-      v-if="live.setting.help"
+      v-if="translatedHelp"
       class="muted text-xs mt-1"
-      :text="live.setting.help"
       textWrap="true"
-    />
+    >{{ translatedHelp }}</Label>
     <Label
       v-if="live.error"
       class="log-error text-xs mt-1"
-      :text="live.error"
       textWrap="true"
-    />
+    >{{ live.error }}</Label>
   </StackLayout>
 </template>
 
 <script setup lang="ts">
 import { action } from '@nativescript/core';
+import { localize } from '~/localization';
 import { computed } from 'nativescript-vue';
 
 import type { ChoiceSetting, SliderSetting } from '~/devices';
@@ -113,7 +108,22 @@ const slider = computed(() => props.live.setting as SliderSetting);
 const choice = computed(() => props.live.setting as ChoiceSetting);
 const choiceColumns = computed(() => choice.value.options.map(() => '*').join(', '));
 
-const valueText = computed(() => formatValue(props.live.setting, props.live.value));
+function settingText(text: string): string {
+  const key = `settings.${text}`;
+  const translated = localize(key);
+  return translated === key ? text : translated;
+}
+
+const settingLabel = computed(() => settingText(props.live.setting.label));
+const valueText = computed(() => settingText(formatValue(props.live.setting, props.live.value)));
+const translatedHelp = computed(() => {
+  if (!props.live.setting.help) {
+    return '';
+  }
+  const key = `settingHelp.${props.live.setting.key}`;
+  const translated = localize(key);
+  return translated === key ? props.live.setting.help : translated;
+});
 
 /** NativeScript's Slider only speaks numbers; clamp so a stale read cannot throw. */
 const sliderValue = computed(() => {
@@ -182,11 +192,11 @@ function onSwitchChange(event: { value: boolean }): void {
 
 async function chooseOption(): Promise<void> {
   const setting = choice.value;
-  const labels = setting.options.map((option) => option.label);
+  const labels = setting.options.map((option) => settingText(option.label));
   const selected = await action({
-    title: setting.label,
-    message: setting.help,
-    cancelButtonText: 'Cancel',
+    title: settingText(setting.label),
+    message: translatedHelp.value,
+    cancelButtonText: localize('common.cancel'),
     actions: labels,
   });
   const index = labels.indexOf(selected);

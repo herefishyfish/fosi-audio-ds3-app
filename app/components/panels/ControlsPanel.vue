@@ -7,9 +7,8 @@
           v-for="note in notes"
           :key="note"
           class="text-sm muted mb-1"
-          :text="`- ${note}`"
           textWrap="true"
-        />
+        >{{ `- ${note}` }}</Label>
       </StackLayout> -->
 
       <!--
@@ -20,20 +19,18 @@
       -->
       <StackLayout v-if="!inUac1Mode && !dismissedNotices.uac2Limited" class="panel">
         <GridLayout columns="*, auto" rows="auto">
-          <Label col="0" class="section-title chip-warn" text="UAC 2.0 - no game mode" />
+          <Label col="0" class="section-title chip-warn">{{ localize('controls.uac2Title') }}</Label>
           <Label
             col="1"
             class="chip dismiss"
-            text="Dismiss"
             verticalAlignment="top"
             @tap="dismissNotice(NOTICE.uac2Limited)"
-          />
+          >{{ localize('common.dismiss') }}</Label>
         </GridLayout>
         <Label
           class="text-sm muted"
-          text="UAC 2.0 gives you the EQ, the digital filter and upsampling. Game mode is UAC 1.0 only - switch USB audio mode below to use it."
           textWrap="true"
-        />
+        >{{ localize('controls.uac2Help') }}</Label>
       </StackLayout>
 
       <!-- The converse: what UAC 1.0 costs you. -->
@@ -42,38 +39,35 @@
         class="panel"
       >
         <GridLayout columns="*, auto" rows="auto">
-          <Label col="0" class="section-title chip-warn" text="UAC 1.0 - game mode only" />
+          <Label col="0" class="section-title chip-warn">{{ localize('controls.uac1Title') }}</Label>
           <Label
             col="1"
             class="chip dismiss"
-            text="Dismiss"
             verticalAlignment="top"
             @tap="dismissNotice(NOTICE.uac1Limited)"
-          />
+          >{{ localize('common.dismiss') }}</Label>
         </GridLayout>
         <Label
           class="text-sm muted"
-          text="UAC 1.0 gives you game mode, and nothing else. The EQ, the digital filter and upsampling all need UAC 2.0 - the DAC ignores them here without reporting an error. Volume and gain work in both."
           textWrap="true"
-        />
+        >{{ localize('controls.uac1Help') }}</Label>
       </StackLayout>
 
       <StackLayout v-if="lastError" class="panel">
-        <Label class="section-title" text="Last error" />
-        <Label class="log-error text-sm" :text="lastError" textWrap="true" />
+        <Label class="section-title">{{ localize('controls.lastError') }}</Label>
+        <Label class="log-error text-sm" textWrap="true">{{ lastError }}</Label>
       </StackLayout>
 
       <StackLayout v-if="groups.length === 0" class="panel">
-        <Label class="section-title" text="No controls" />
+        <Label class="section-title">{{ localize('controls.noControls') }}</Label>
         <Label
           class="text-sm muted"
-          text="No DS3 controls could be read. Check the Topology tab for the HID interface, and the Console tab to talk to it directly."
           textWrap="true"
-        />
+        >{{ localize('controls.noControlsHelp') }}</Label>
       </StackLayout>
 
       <StackLayout v-for="group in groups" :key="group.name" class="panel">
-        <Label class="section-title" :text="group.name" />
+        <Label class="section-title">{{ localize(`settings.${group.name}`) }}</Label>
         <SettingRow
           v-for="live in group.settings"
           :key="live.setting.key"
@@ -87,6 +81,7 @@
 
 <script setup lang="ts">
 import { confirm } from '@nativescript/core';
+import { localize } from '~/localization';
 import { computed } from 'nativescript-vue';
 
 import SettingRow from '../ui/SettingRow.vue';
@@ -198,11 +193,10 @@ async function onWrite(key: string, value: number | boolean): Promise<void> {
       }
       volumeWarningOpen = true;
       const accepted = await confirm({
-        title: 'High volume',
-        message:
-          'Volume above 50 may be unexpectedly loud and could damage hearing, headphones, or speakers.',
-        okButtonText: 'Continue',
-        cancelButtonText: 'Cancel',
+        title: localize('controls.highVolume'),
+        message: localize('controls.highVolumeWarning'),
+        okButtonText: localize('controls.continue'),
+        cancelButtonText: localize('common.cancel'),
       });
       volumeWarningOpen = false;
       const requestedVolume = pendingHighVolume;
@@ -226,11 +220,10 @@ async function onWrite(key: string, value: number | boolean): Promise<void> {
     }
     const modeName = Number(value) === DS3_UAC1_MODE ? 'UAC 1.0' : 'UAC 2.0';
     const accepted = await confirm({
-      title: `Switch to ${modeName}?`,
-      message:
-        'The DS3 will disconnect from USB briefly. Audio playback will stop while the app waits for the device to restart and reconnect.',
-      okButtonText: 'Switch and reconnect',
-      cancelButtonText: 'Cancel',
+      title: localize('controls.switchTitle', modeName),
+      message: localize('controls.switchWarning'),
+      okButtonText: localize('controls.switchReconnect'),
+      cancelButtonText: localize('common.cancel'),
     });
     if (!accepted) {
       return;

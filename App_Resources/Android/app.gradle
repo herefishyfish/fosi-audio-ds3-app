@@ -8,6 +8,13 @@ android {
   buildToolsVersion "35"
   // ndkVersion ""
 
+  // Keep every app/i18n locale in the base APK when publishing an App Bundle.
+  bundle {
+    language {
+      enableSplit = false
+    }
+  }
+
   defaultConfig {
     minSdkVersion 24
     targetSdkVersion 35

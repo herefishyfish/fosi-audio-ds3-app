@@ -2,24 +2,22 @@
   <ScrollView>
     <StackLayout class="p-3">
       <StackLayout v-if="!available" class="panel">
-        <Label class="section-title" text="EQ unavailable" />
+        <Label class="section-title">{{ localize('eq.unavailable') }}</Label>
         <Label
           class="text-sm muted"
-          text="The DS3 protocol is not connected, so its EQ cannot be read."
           textWrap="true"
-        />
+        >{{ localize('eq.unavailableHelp') }}</Label>
       </StackLayout>
 
       <template v-else>
         <!-- Upsampling bypasses the EQ on this hardware, so the curve below will
              not be what you hear until it is turned off. -->
         <StackLayout v-if="upsampleActive" class="panel">
-          <Label class="section-title chip-warn" text="EQ bypassed" />
+          <Label class="section-title chip-warn">{{ localize('eq.bypassed') }}</Label>
           <Label
             class="text-sm muted"
-            text="Upsample is on, which disables the parametric EQ. The two cannot run at once."
             textWrap="true"
-          />
+          >{{ localize('eq.bypassedHelp') }}</Label>
           <!--
             Fixable from here rather than only from the Control tab: this is the
             screen where the problem is visible, and the Control tab hides the
@@ -27,33 +25,30 @@
           -->
           <Button
             class="ghost mt-2"
-            text="Turn upsampling off"
             :isEnabled="!reloading"
             @tap="disableUpsample"
-          />
+          >{{ localize('eq.turnUpsamplingOff') }}</Button>
         </StackLayout>
 
         <!-- Preset row -->
         <StackLayout class="panel">
-          <Label class="section-title" text="Preset" />
+          <Label class="section-title">{{ localize('eq.preset') }}</Label>
           <Button
             class="choice-button"
-            :text="currentPresetName"
             :isEnabled="!reloading"
             @tap="choosePreset"
-          />
+          >{{ currentPresetName }}</Button>
           <Button
             v-if="editable"
             class="ghost mt-2"
-            text="Reset custom bands"
             :isEnabled="!reloading"
             @tap="resetBands"
-          />
+          >{{ localize('eq.resetBands') }}</Button>
         </StackLayout>
 
         <!-- Response curve -->
         <StackLayout class="panel">
-          <Label class="section-title" text="EQ bands" />
+          <Label class="section-title">{{ localize('eq.bands') }}</Label>
           <LineChart
             height="260"
             :data="chartData"
@@ -72,17 +67,16 @@
               :key="tick"
               :col="index"
               class="mono muted"
-              :text="tick"
               :textAlignment="index === 0 ? 'left' : index === FREQ_TICKS.length - 1 ? 'right' : 'center'"
-            />
+            >{{ tick }}</Label>
           </GridLayout>
-          <Label class="mono muted mt-1" :text="curveSummary" textWrap="true" />
+          <Label class="mono muted mt-1" textWrap="true">{{ curveSummary }}</Label>
         </StackLayout>
 
         <!-- Pre-gain -->
         <StackLayout class="panel">
           <GridLayout columns="auto, *, auto" rows="auto">
-            <Label col="0" class="section-title" text="Pre gain" verticalAlignment="center" />
+            <Label col="0" class="section-title" verticalAlignment="center">{{ localize('eq.preGain') }}</Label>
             <Slider
               col="1"
               class="mx-3"
@@ -92,28 +86,26 @@
               :isEnabled="editable && !reloading"
               @valueChange="onPreGain"
             />
-            <Label col="2" class="mono" :text="`${preGain} dB`" verticalAlignment="center" />
+            <Label col="2" class="mono" verticalAlignment="center">{{ `${preGain} dB` }}</Label>
           </GridLayout>
         </StackLayout>
 
         <!-- Bands -->
         <StackLayout>
-          <Label class="section-title px-1" :text="`${bands.length} bands`" />
+          <Label class="section-title px-1">{{ localize('eq.bandCount', String(bands.length)) }}</Label>
           <StackLayout v-for="(band, index) in bands" :key="band.bandIndex" class="panel band-panel">
             <GridLayout columns="auto, *, auto" rows="auto" @tap="toggleBand(index)">
-              <Label col="0" class="mono accent" :text="`${band.bandIndex + 1}`" verticalAlignment="center" />
+              <Label col="0" class="mono accent" verticalAlignment="center">{{ band.bandIndex + 1 }}</Label>
               <Label
                 col="1"
                 class="ml-2"
-                :text="filterTypeName(band.filterType)"
                 verticalAlignment="center"
-              />
+              >{{ filterTypeName(band.filterType) }}</Label>
               <Label
                 col="2"
                 class="mono"
-                :text="`${Math.round(band.centerFreq)} Hz  ${expandedBands.has(index) ? '-' : '+'}`"
                 verticalAlignment="center"
-              />
+              >{{ `${Math.round(band.centerFreq)} Hz  ${expandedBands.has(index) ? '-' : '+'}` }}</Label>
             </GridLayout>
 
             <!-- `v-if`, not `hidden`: a collapsed row's controls are four native
@@ -122,14 +114,13 @@
             <StackLayout v-if="expandedBands.has(index)" class="mt-2">
               <Button
                 class="choice-button"
-                :text="filterTypeName(band.filterType)"
                 :isEnabled="editable && !reloading"
                 @tap="chooseFilterType(index)"
-              />
+              >{{ filterTypeName(band.filterType) }}</Button>
 
               <!-- Gain -->
               <GridLayout columns="auto, *, auto" rows="auto" class="mt-2">
-              <Label col="0" class="mono muted" text="GAIN" verticalAlignment="center" />
+              <Label col="0" class="mono muted" verticalAlignment="center">GAIN</Label>
               <Slider
                 col="1"
                 class="mx-2"
@@ -142,14 +133,13 @@
               <Label
                 col="2"
                 class="mono"
-                :text="`${band.gain > 0 ? '+' : ''}${band.gain.toFixed(1)} dB`"
                 verticalAlignment="center"
-              />
+              >{{ `${band.gain > 0 ? '+' : ''}${band.gain.toFixed(1)} dB` }}</Label>
               </GridLayout>
 
               <!-- Frequency and Q, committed on edit -->
               <GridLayout columns="auto, *, auto, *" rows="auto" class="mt-1">
-              <Label col="0" class="mono muted" text="FRQ" verticalAlignment="center" />
+              <Label col="0" class="mono muted" verticalAlignment="center">FRQ</Label>
               <TextField
                 col="1"
                 class="mx-2"
@@ -158,7 +148,7 @@
                 :isEnabled="editable && !reloading"
                 @textChange="(e: any) => onFreq(index, e.value)"
               />
-              <Label col="2" class="mono muted" text="Q" verticalAlignment="center" />
+              <Label col="2" class="mono muted" verticalAlignment="center">Q</Label>
               <TextField
                 col="3"
                 class="ml-2"
@@ -178,6 +168,7 @@
 
 <script setup lang="ts">
 import { action } from '@nativescript/core';
+import { localize } from '~/localization';
 // Choreographer-backed on Android, so the curve transition is driven by real frame
 // callbacks rather than a timer guessing at the display's cadence.
 import { cancelAnimationFrame, requestAnimationFrame } from '@nativescript/core/animation-frame';
@@ -231,12 +222,12 @@ const available = computed(() => activeDs3() !== undefined);
 const presets = computed(() => {
   const total = presetCount.value;
   return Array.from({ length: total }, (_, index) => ({
-    label: EQ_PRESET_NAMES[index] ?? `Preset ${index}`,
+    label: translatedName('presets', EQ_PRESET_NAMES[index]) ?? localize('eq.numberedPreset', String(index)),
     value: index,
   }));
 });
 const currentPresetName = computed(
-  () => presets.value.find((preset) => preset.value === modeIndex.value)?.label ?? `Preset ${modeIndex.value}`,
+  () => presets.value.find((preset) => preset.value === modeIndex.value)?.label ?? localize('eq.numberedPreset', String(modeIndex.value)),
 );
 const editable = computed(
   () => presetCount.value > 0 && modeIndex.value >= predefinedCount.value,
@@ -502,11 +493,24 @@ const curveSummary = computed(() => {
   if (!peak) {
     return '';
   }
-  return `peak ${peak.y >= 0 ? '+' : ''}${peak.y.toFixed(1)} dB at ${Math.round(peak.x)} Hz`;
+  return localize(
+    'eq.peak',
+    `${peak.y >= 0 ? '+' : ''}${peak.y.toFixed(1)}`,
+    String(Math.round(peak.x)),
+  );
 });
 
 function filterTypeName(type: number): string {
-  return DS3_FILTER_TYPES[type] ?? `Type ${type}`;
+  return translatedName('filters', DS3_FILTER_TYPES[type]) ?? localize('eq.type', String(type));
+}
+
+function translatedName(category: 'presets' | 'filters', name: string | undefined): string | undefined {
+  if (!name) {
+    return undefined;
+  }
+  const key = `${category}.${name}`;
+  const translated = localize(key);
+  return translated === key ? name : translated;
 }
 
 function clampGain(gain: number): number {
@@ -616,8 +620,8 @@ async function selectPreset(value: number): Promise<void> {
 async function choosePreset(): Promise<void> {
   const labels = presets.value.map((preset) => preset.label);
   const selected = await action({
-    title: 'EQ preset',
-    cancelButtonText: 'Cancel',
+    title: localize('eq.presetDialog'),
+    cancelButtonText: localize('common.cancel'),
     actions: labels,
   });
   const preset = presets.value[labels.indexOf(selected)];
@@ -773,11 +777,13 @@ async function chooseFilterType(index: number): Promise<void> {
     return;
   }
   const selected = await action({
-    title: `Band ${index + 1} filter`,
-    cancelButtonText: 'Cancel',
-    actions: [...DS3_FILTER_TYPES],
+    title: localize('eq.bandFilter', String(index + 1)),
+    cancelButtonText: localize('common.cancel'),
+    actions: DS3_FILTER_TYPES.map((type) => translatedName('filters', type) ?? type),
   });
-  const filterType = DS3_FILTER_TYPES.findIndex((label) => label === selected);
+  const filterType = DS3_FILTER_TYPES.findIndex(
+    (type) => (translatedName('filters', type) ?? type) === selected,
+  );
   if (filterType >= 0 && filterType !== current.filterType) {
     commitBand(index, { filterType });
   }

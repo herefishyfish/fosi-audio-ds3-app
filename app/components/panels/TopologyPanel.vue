@@ -2,25 +2,23 @@
   <GridLayout rows="auto, *">
     <StackLayout row="0" class="p-3 pb-0">
       <StackLayout class="panel">
-        <Label class="section-title" text="Summary" />
-        <Label class="text-sm mono" :text="summary" textWrap="true" />
+        <Label class="section-title">{{ localize('topology.summary') }}</Label>
+        <Label class="text-sm mono" textWrap="true">{{ summary }}</Label>
         <Label
           v-for="warning in topology?.warnings ?? []"
           :key="warning"
           class="text-xs chip chip-warn mt-2"
-          :text="warning"
           textWrap="true"
-        />
+        >{{ warning }}</Label>
       </StackLayout>
 
       <GridLayout columns="*, auto" class="mb-2">
         <Label
           col="0"
           class="section-title"
-          :text="`Descriptors (${descriptors.length})`"
           verticalAlignment="center"
-        />
-        <Button col="1" :text="showHex ? 'Hide bytes' : 'Show bytes'" @tap="showHex = !showHex" />
+        >{{ localize('topology.descriptors', String(descriptors.length)) }}</Label>
+        <Button col="1" @tap="showHex = !showHex">{{ showHex ? localize('topology.hideBytes') : localize('topology.showBytes') }}</Button>
       </GridLayout>
     </StackLayout>
 
@@ -30,22 +28,20 @@
       <template #default="{ item }">
         <StackLayout class="py-2" :marginLeft="item.depth * 12">
           <GridLayout columns="*, auto">
-            <Label col="0" class="text-sm" :text="item.summary" textWrap="true" />
-            <Label col="1" class="chip" :text="item.typeName" verticalAlignment="top" />
+            <Label col="0" class="text-sm" textWrap="true">{{ item.summary }}</Label>
+            <Label col="1" class="chip" verticalAlignment="top">{{ item.typeName }}</Label>
           </GridLayout>
           <Label
             v-for="detail in item.details"
             :key="detail"
             class="mono muted"
-            :text="detail"
             textWrap="true"
-          />
+          >{{ detail }}</Label>
           <Label
             v-if="showHex"
             class="mono muted mt-1"
-            :text="`@${item.offset}  ${item.hexBytes}`"
             textWrap="true"
-          />
+          >{{ `@${item.offset}  ${item.hexBytes}` }}</Label>
           <StackLayout class="divider" />
         </StackLayout>
       </template>
@@ -54,6 +50,7 @@
 </template>
 
 <script setup lang="ts">
+import { localize } from '~/localization';
 import { computed, ref } from 'nativescript-vue';
 
 import { hex } from '~/usb/bytes';
@@ -68,22 +65,31 @@ const summary = computed(() => {
   const parsed = topology.value;
   const device = store.connectedDevice.value;
   if (!parsed || !device) {
-    return 'No device connected.';
+    return localize('topology.noDevice');
   }
 
   const lines = [
-    `${hex(device.vendorId, 4)}:${hex(device.productId, 4)}  ${device.productName ?? 'unnamed'}`,
-    store.isKnownDs3.value ? 'Recognised as a Fosi Audio DS3' : 'Not a recognised DS3',
+    `${hex(device.vendorId, 4)}:${hex(device.productId, 4)}  ${device.productName ?? localize('topology.unnamed')}`,
+    store.isKnownDs3.value
+      ? localize('topology.recognised')
+      : localize('topology.notRecognised'),
   ];
 
   if (parsed.hidInterfaces.length > 0) {
     lines.push(
-      `HID interfaces: ${parsed.hidInterfaces
-        .map((hid) => `${hid.interfaceNumber} (report descriptor ${hid.reportDescriptorLength} bytes)`)
-        .join(', ')}`,
+      localize(
+        'topology.hidInterfaces',
+        parsed.hidInterfaces
+          .map((hid) => localize(
+            'topology.hidInterface',
+            String(hid.interfaceNumber),
+            String(hid.reportDescriptorLength),
+          ))
+          .join(', '),
+      ),
     );
   } else {
-    lines.push('HID interfaces: none - the DS3 protocol needs one');
+    lines.push(localize('topology.noHid'));
   }
 
   return lines.join('\n');

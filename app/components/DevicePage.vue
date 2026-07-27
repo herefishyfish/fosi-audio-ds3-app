@@ -1,7 +1,7 @@
 <template>
   <Page androidOverflowEdge="none" @navigatingFrom="onLeaving">
     <ActionBar :title="title">
-      <NavigationButton text="Back" @tap="goBack" />
+      <NavigationButton @tap="goBack">{{ localize('common.back') }}</NavigationButton>
       <ActionItem android.position="actionBar">
         <!--
           The DS3 ignores the EQ entirely in UAC 1.0. Greyed rather than removed:
@@ -12,10 +12,9 @@
         <GridLayout columns="auto, auto" class="actionbar-eq">
           <Label
             col="0"
-            text="EQ"
             verticalAlignment="center"
             :class="eqAvailable ? '' : 'muted'"
-          />
+          >{{ localize('device.eq') }}</Label>
           <Switch
             col="1"
             width="44"
@@ -34,10 +33,9 @@
         v-if="demoMode"
         row="0"
         class="chip chip-on"
-        text="DEMO MODE - SIMULATED DEVICE, NO USB TRAFFIC"
         textAlignment="center"
         padding="6"
-      />
+      >{{ localize('device.demoBanner') }}</Label>
       <!--
         Tabs and the reload action are ordinary Buttons, not ActionBar items:
         Android renders ActionItem as a native MenuItem which ignores NativeScript
@@ -50,10 +48,9 @@
           :col="index"
           class="tab"
           :class="[active === tab ? 'tab-active' : '', tab === 'EQ' && !eqAvailable ? 'tab-disabled' : '']"
-          :text="tab"
           :isEnabled="tab !== 'EQ' || eqAvailable"
           @tap="active = tab"
-        />
+        >{{ tabLabel(tab) }}</Button>
       </GridLayout>
 
       <ControlsPanel v-if="active === 'Control'" :key="panelKey" row="2" />
@@ -67,6 +64,7 @@
 <script setup lang="ts">
 import { Application, isAndroid } from '@nativescript/core';
 import type { AndroidActivityBackPressedEventData } from '@nativescript/core';
+import { localize } from '~/localization';
 import { computed, onMounted, onUnmounted, ref, watch, $navigateBack } from 'nativescript-vue';
 
 import ConsolePanel from './panels/ConsolePanel.vue';
@@ -89,6 +87,16 @@ const tabs = computed<readonly Tab[]>(() =>
   debugMode.value ? ['Control', 'EQ', 'USB', 'Console'] : ['Control', 'EQ'],
 );
 const active = ref<Tab>('Control');
+
+function tabLabel(tab: Tab): string {
+  const keys: Record<Tab, string> = {
+    Control: 'device.control',
+    EQ: 'device.eq',
+    USB: 'device.usb',
+    Console: 'device.console',
+  };
+  return localize(keys[tab]);
+}
 
 /**
  * The EQ needs the vendor protocol and UAC 2.0.
@@ -119,7 +127,7 @@ watch(eqAvailable, (available) => {
 });
 const tabColumns = computed(() => tabs.value.map(() => '*').join(', '));
 
-const title = computed(() => store.connectedDevice.value?.productName ?? 'Device');
+const title = computed(() => store.connectedDevice.value?.productName ?? localize('common.device'));
 const panelKey = computed(() => store.connectedDevice.value?.key ?? 'disconnected');
 const demoMode = store.demoMode;
 let volumePoll: ReturnType<typeof setTimeout> | undefined;
