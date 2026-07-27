@@ -49,13 +49,13 @@
     "console": "Console"
   },
   "controls": {
-    "uac2Title": "UAC 2.0 - no game mode",
+    "uac2Title": "UAC 2.0",
     "uac2Help": "UAC 2.0 gives you the EQ, the digital filter and upsampling. Game mode is UAC 1.0 only - switch USB audio mode below to use it.",
     "uac1Title": "UAC 1.0 - game mode only",
     "uac1Help": "UAC 1.0 gives you game mode, and nothing else. The EQ, the digital filter and upsampling all need UAC 2.0 - the DAC ignores them here without reporting an error. Volume and gain work in both.",
     "lastError": "Last error",
     "noControls": "No controls",
-    "noControlsHelp": "No DS3 controls could be read. Check the Topology tab for the HID interface, and the Console tab to talk to it directly.",
+    "noControlsHelp": "No DS3 controls could be read.",
     "highVolume": "High volume",
     "highVolumeWarning": "Volume above 50 may be unexpectedly loud and could damage hearing, headphones, or speakers.",
     "continue": "Continue",

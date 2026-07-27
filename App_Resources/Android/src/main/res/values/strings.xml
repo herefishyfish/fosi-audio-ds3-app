@@ -102,13 +102,13 @@
   <string name="_controls_continue_Z2cqKDg">"Continue"</string>
   <string name="_controls_highVolumeWarning_Z1WhfSn">"Volume above 50 may be unexpectedly loud and could damage hearing, headphones, or speakers."</string>
   <string name="_controls_highVolume_1NHG2r">"High volume"</string>
-  <string name="_controls_noControlsHelp_ZL4aiV">"No DS3 controls could be read. Check the Topology tab for the HID interface, and the Console tab to talk to it directly."</string>
+  <string name="_controls_noControlsHelp_ZL4aiV">"No DS3 controls could be read."</string>
   <string name="_controls_noControls_Z2frnhl">"No controls"</string>
   <string name="_controls_lastError_BMoLG">"Last error"</string>
   <string name="_controls_uac1Help_ZycfKO">"UAC 1.0 gives you game mode, and nothing else. The EQ, the digital filter and upsampling all need UAC 2.0 - the DAC ignores them here without reporting an error. Volume and gain work in both."</string>
   <string name="_controls_uac1Title_Z26ObWb">"UAC 1.0 - game mode only"</string>
   <string name="_controls_uac2Help_Zy8bz8">"UAC 2.0 gives you the EQ, the digital filter and upsampling. Game mode is UAC 1.0 only - switch USB audio mode below to use it."</string>
-  <string name="_controls_uac2Title_Z24K40P">"UAC 2.0 - no game mode"</string>
+  <string name="_controls_uac2Title_Z24K40P">"UAC 2.0"</string>
   <string name="_device_console_Z11hQga">"Console"</string>
   <string name="_device_usb_UkDQd">"USB"</string>
   <string name="_device_control_Z11hHrS">"Control"</string>
