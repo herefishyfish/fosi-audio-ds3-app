@@ -553,7 +553,7 @@ export async function refreshEqState(): Promise<void> {
  */
 export async function writeEqEnabled(value: boolean): Promise<void> {
   const controller = ds3;
-  if (!controller) {
+  if (!controller || inUac1.value) {
     return;
   }
 
