@@ -37,7 +37,7 @@
     <!-- Switch -->
     <GridLayout v-else-if="live.setting.kind === 'switch'" columns="*, auto" rows="auto">
       <Label col="0" class="muted text-sm" verticalAlignment="center">{{ valueText }}</Label>
-      <Switch
+      <SquareSwitch
         col="1"
         :checked="Boolean(live.value)"
         :isEnabled="!live.busy"
@@ -97,6 +97,7 @@ import { action } from '@nativescript/core';
 import { localize } from '~/localization';
 import { computed } from 'nativescript-vue';
 
+import SquareSwitch from './SquareSwitch.vue';
 import type { ChoiceSetting, SliderSetting } from '~/devices';
 import type { LiveSetting } from '~/store/usb-store';
 import { formatValue } from '~/store/usb-store';

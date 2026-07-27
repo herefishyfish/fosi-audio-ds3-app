@@ -13,11 +13,10 @@
           <Label
             col="0"
             verticalAlignment="center"
-            :class="eqAvailable ? '' : 'muted'"
+            :class="eqAvailable && store.eqEnabled.value ? '' : 'muted'"
           >{{ localize('device.eq') }}</Label>
-          <Switch
+          <SquareSwitch
             col="1"
-            width="44"
             :checked="store.eqEnabled.value"
             :isEnabled="eqAvailable"
             :color="eqSwitchColor"
@@ -71,6 +70,7 @@ import ConsolePanel from './panels/ConsolePanel.vue';
 import ControlsPanel from './panels/ControlsPanel.vue';
 import EqPanel from './panels/EqPanel.vue';
 import TopologyPanel from './panels/TopologyPanel.vue';
+import SquareSwitch from './ui/SquareSwitch.vue';
 import { debugMode } from '~/config';
 import {
   disconnect,

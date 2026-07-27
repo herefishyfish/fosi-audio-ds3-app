@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false">
+        <inset
+            android:insetTop="3dp"
+            android:insetBottom="3dp">
+            <shape android:shape="rectangle">
+                <size android:width="20dp" android:height="20dp"/>
+                <solid android:color="#606060"/>
+            </shape>
+        </inset>
+    </item>
+    <item android:state_checked="true">
+        <inset
+            android:insetTop="3dp"
+            android:insetBottom="3dp">
+            <shape android:shape="rectangle">
+                <size android:width="20dp" android:height="20dp"/>
+                <solid android:color="#FFFFFF"/>
+            </shape>
+        </inset>
+    </item>
+    <item>
+        <inset
+            android:insetTop="3dp"
+            android:insetBottom="3dp">
+            <shape android:shape="rectangle">
+                <size android:width="20dp" android:height="20dp"/>
+                <solid android:color="#808080"/>
+            </shape>
+        </inset>
+    </item>
+</selector>
