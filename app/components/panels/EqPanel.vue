@@ -94,7 +94,12 @@
         <StackLayout>
           <Label class="section-title px-1">{{ localize('eq.bandCount', String(bands.length)) }}</Label>
           <StackLayout v-for="(band, index) in bands" :key="band.bandIndex" class="panel band-panel">
-            <GridLayout columns="auto, *, auto" rows="auto" @tap="toggleBand(index)">
+            <GridLayout
+              class="band-header"
+              columns="auto, *, auto"
+              rows="auto"
+              @tap="toggleBand(index)"
+            >
               <Label col="0" class="mono accent" verticalAlignment="center">{{ band.bandIndex + 1 }}</Label>
               <Label
                 col="1"
@@ -111,7 +116,7 @@
             <!-- `v-if`, not `hidden`: a collapsed row's controls are four native
                  views apiece, and building all 32 rows' worth up front is what made
                  opening the EQ tab stall. Collapsed rows look identical either way. -->
-            <StackLayout v-if="expandedBands.has(index)" class="mt-2">
+            <StackLayout v-if="expandedBands.has(index)" class="band-controls">
               <Button
                 class="choice-button"
                 :isEnabled="editable && !reloading"

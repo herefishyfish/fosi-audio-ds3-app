@@ -162,7 +162,15 @@ TextView {
 }
 
 .band-panel {
+    padding: 0;
+}
+
+.band-header {
     padding: 12;
+}
+
+.band-controls {
+    padding: 0 12 12;
 }
 
 .muted {
