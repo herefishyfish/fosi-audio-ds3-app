@@ -35,8 +35,8 @@ import { toHex } from '~/usb/bytes';
 import { CLASS_HID } from '~/usb/constants';
 import type { DeviceTopology, HidInterface } from '~/usb/descriptors';
 import { HidClient, summariseReportDescriptor } from '~/usb/hid';
-import type { UsbDeviceInfo, UsbSession } from '~/usb';
-import { UsbError } from '~/usb';
+import type { UsbDeviceInfo, UsbSession } from '~/usb/types';
+import { UsbError } from '~/usb/types';
 
 /** Sync byte every packet starts with, in both directions. */
 export const DS3_HEADER = 0x77;
@@ -290,7 +290,11 @@ export interface Ds3EqBand {
   centerFreq: number;
   bandwidth: number;
   gain: number;
+  mode?: number;
+  q?: number;
 }
+
+export type EqBand = Ds3EqBand & { q?: number };
 
 export interface Ds3EqMode {
   index: number;
@@ -430,33 +434,63 @@ export type Ds3ControllerAsync = {
  * as a proxy rather than 30 hand-written wrappers so it cannot fall behind
  * `Ds3Controller` either.
  */
+class PromisifiedDs3Controller implements Ds3ControllerAsync {
+  constructor(private readonly controller: Ds3Controller) {}
+
+  private wrap<T>(fn: () => T): Promise<T> {
+    try {
+      return Promise.resolve(fn());
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  claim() { return this.wrap(() => this.controller.claim()); }
+  release() { return this.wrap(() => this.controller.release()); }
+  send(command: number, payload?: Uint8Array) {
+    return this.wrap(() => {
+      this.controller.send(
+        command,
+        payload ? (buffer) => buffer.set(payload.subarray(0, buffer.length)) : undefined,
+      );
+    });
+  }
+  receive(expectedCommand?: number) { return this.wrap(() => this.controller.receive(expectedCommand)); }
+  getVolume() { return this.wrap(() => this.controller.getVolume()); }
+  setVolume(level: number) { return this.wrap(() => this.controller.setVolume(level)); }
+  getGainMode() { return this.wrap(() => this.controller.getGainMode()); }
+  setGainMode(mode: number) { return this.wrap(() => this.controller.setGainMode(mode)); }
+  getFilterMode() { return this.wrap(() => this.controller.getFilterMode()); }
+  setFilterMode(mode: number) { return this.wrap(() => this.controller.setFilterMode(mode)); }
+  getGameMode() { return this.wrap(() => this.controller.getGameMode()); }
+  setGameMode(mode: number) { return this.wrap(() => this.controller.setGameMode(mode)); }
+  getUpsample() { return this.wrap(() => this.controller.getUpsample()); }
+  setUpsample(enabled: boolean) { return this.wrap(() => this.controller.setUpsample(enabled)); }
+  getEqEnable() { return this.wrap(() => this.controller.getEqEnable()); }
+  setEqEnable(enabled: boolean) { return this.wrap(() => this.controller.setEqEnable(enabled)); }
+  getEqModeCount() { return this.wrap(() => this.controller.getEqModeCount()); }
+  getEqMode(modeIndex?: number) { return this.wrap(() => this.controller.getEqMode(modeIndex)); }
+  setEqMode(modeIndex: number) { return this.wrap(() => this.controller.setEqMode(modeIndex)); }
+  saveEqMode() { return this.wrap(() => this.controller.saveEqMode()); }
+  getEqBand(modeIndex: number, bandIndex: number) { return this.wrap(() => this.controller.getEqBand(modeIndex, bandIndex)); }
+  setEqBand(modeIndex: number, band: Parameters<Ds3Controller['setEqBand']>[1]) { return this.wrap(() => this.controller.setEqBand(modeIndex, band)); }
+  getEqBands(modeIndex: number, count?: number) { return this.wrap(() => this.controller.getEqBands(modeIndex, count)); }
+  resetEqBands(modeIndex: number) { return this.wrap(() => this.controller.resetEqBands(modeIndex)); }
+  resetEqBandsToDefaults(modeIndex: number, count?: number) { return this.wrap(() => this.controller.resetEqBandsToDefaults(modeIndex, count)); }
+  setModeGainAndName(modeIndex: number, gain: number, name: string) { return this.wrap(() => this.controller.setModeGainAndName(modeIndex, gain, name)); }
+  getSampleFormat() { return this.wrap(() => this.controller.getSampleFormat()); }
+  getFirmwareVersion() { return this.wrap(() => this.controller.getFirmwareVersion()); }
+  getLedStatus(ledIndex?: number) { return this.wrap(() => this.controller.getLedStatus(ledIndex)); }
+  getLedSwitch(ledIndex?: number) { return this.wrap(() => this.controller.getLedSwitch(ledIndex)); }
+  setLedSwitch(ledIndex: number, status: number) { return this.wrap(() => this.controller.setLedSwitch(ledIndex, status)); }
+  getCurrentUacMode() { return this.wrap(() => this.controller.getCurrentUacMode()); }
+  setUacMode(mode: 0 | 1) { return this.wrap(() => this.controller.setUacMode(mode)); }
+  reboot() { return this.wrap(() => this.controller.reboot()); }
+  readAll() { return this.wrap(() => this.controller.readAll()); }
+}
+
 export function promisifyController(controller: Ds3Controller): Ds3ControllerAsync {
-  const target = controller as unknown as Record<string, unknown>;
-
-  return new Proxy({} as Ds3ControllerAsync, {
-    get:
-      (_receiver, property: string) =>
-      (...args: unknown[]) => {
-        try {
-          if (property === 'send') {
-            const [command, payload] = args as [number, Uint8Array | undefined];
-            controller.send(
-              command,
-              payload ? (buffer) => buffer.set(payload.subarray(0, buffer.length)) : undefined,
-            );
-            return Promise.resolve();
-          }
-
-          const method = target[property];
-          if (typeof method !== 'function') {
-            throw new Error(`Unknown DS3 method "${property}"`);
-          }
-          return Promise.resolve((method as (...rest: unknown[]) => unknown).apply(controller, args));
-        } catch (error) {
-          return Promise.reject(error);
-        }
-      },
-  });
+  return new PromisifiedDs3Controller(controller);
 }
 
 /** A decoded reply. `payload` is the bytes from offset 2 onwards. */

@@ -1,21 +1,19 @@
-import type { Ref, ShallowRef } from 'nativescript-vue';
+import type { Ref } from 'nativescript-vue';
 
-import { DS3_PRE_GAIN_MIN, type Ds3EqBand } from '~/devices/ds3-protocol';
+import { DS3_PRE_GAIN_MIN, type Ds3ControllerAsync, type EqBand } from '~/devices/ds3-protocol';
 import { EQ_PRESET_NAMES } from '~/devices/fosi-ds3';
 import { activeDs3 } from '~/store/usb-store';
 
-type Band = Ds3EqBand & { q?: number };
-type Ds3 = NonNullable<ReturnType<typeof activeDs3>>;
-
-interface EqBandEditOptions {
-  bands: ShallowRef<Band[]>;
+export interface EqBandEditOptions {
+  bands: Ref<EqBand[]>;
   preGain: Ref<number>;
   modeIndex: Ref<number>;
   busy: Ref<boolean>;
   runDevice: (
     label: string,
-    action: (ds3: Ds3) => Promise<void>,
+    action: (ds3: Ds3ControllerAsync) => Promise<void>,
   ) => Promise<void>;
+  onChange?: () => void;
 }
 
 /**
@@ -25,58 +23,69 @@ interface EqBandEditOptions {
  * immediate, serialises writes behind device reads, and ignores stale echoes
  * when the user has already moved the same band again.
  */
-export function useEqBandEdits(options: EqBandEditOptions) {
-  const FLUSH_MS = 160;
-  const pendingBands = new Map<number, Band>();
-  let pendingPreGain: number | undefined;
-  let commitTimer: ReturnType<typeof setTimeout> | undefined;
+export class EqBandEditor {
+  private readonly flushMs = 160;
+  private readonly pendingBands = new Map<number, EqBand>();
+  private pendingPreGain: number | undefined;
+  private commitTimer: ReturnType<typeof setTimeout> | undefined;
 
-  function scheduleFlush(): void {
-    if (commitTimer) {
-      clearTimeout(commitTimer);
+  constructor(private readonly options: EqBandEditOptions) {}
+
+  private scheduleFlush(): void {
+    if (this.commitTimer) {
+      clearTimeout(this.commitTimer);
     }
-    commitTimer = setTimeout(flush, FLUSH_MS);
+    this.commitTimer = setTimeout(() => this.flush(), this.flushMs);
   }
 
-  function commitBand(index: number, changes: Partial<Band>): void {
-    const current = options.bands.value[index];
+  commitBand(index: number, changes: Partial<EqBand>): void {
+    const current = this.options.bands.value[index];
     if (!current) {
       return;
     }
-    const merged: Band = { ...current, ...changes };
-    options.bands.value = options.bands.value.map(
-      (band, bandIndex) => bandIndex === index ? merged : band,
+    const merged: EqBand = {
+      bandIndex: changes.bandIndex ?? current.bandIndex,
+      filterType: changes.filterType ?? current.filterType,
+      centerFreq: changes.centerFreq ?? current.centerFreq,
+      bandwidth: changes.bandwidth ?? current.bandwidth,
+      gain: changes.gain ?? current.gain,
+      mode: changes.mode ?? current.mode,
+      q: changes.q ?? current.q,
+    };
+    this.options.bands.value = this.options.bands.value.map(
+      (band, bandIndex) => (bandIndex === index ? merged : band),
     );
-    pendingBands.set(index, merged);
-    scheduleFlush();
+    this.options.onChange?.();
+    this.pendingBands.set(index, merged);
+    this.scheduleFlush();
   }
 
-  function flush(): void {
-    commitTimer = undefined;
-    if (pendingBands.size === 0 && pendingPreGain === undefined) {
+  private flush(): void {
+    this.commitTimer = undefined;
+    if (this.pendingBands.size === 0 && this.pendingPreGain === undefined) {
       return;
     }
-    if (options.busy.value || !activeDs3()) {
-      commitTimer = setTimeout(flush, FLUSH_MS);
+    if (this.options.busy.value || !activeDs3()) {
+      this.commitTimer = setTimeout(() => this.flush(), this.flushMs);
       return;
     }
 
-    const queued = Array.from(pendingBands.entries());
-    pendingBands.clear();
-    const queuedPreGain = pendingPreGain;
-    pendingPreGain = undefined;
+    const queued = Array.from(this.pendingBands.entries());
+    this.pendingBands.clear();
+    const queuedPreGain = this.pendingPreGain;
+    this.pendingPreGain = undefined;
 
-    void options.runDevice('Writing EQ band', async (ds3) => {
+    void this.options.runDevice('Writing EQ band', async (ds3) => {
       if (queuedPreGain !== undefined) {
         await ds3.setModeGainAndName(
-          options.modeIndex.value,
+          this.options.modeIndex.value,
           queuedPreGain,
-          EQ_PRESET_NAMES[options.modeIndex.value] ?? '',
+          EQ_PRESET_NAMES[this.options.modeIndex.value] ?? '',
         );
       }
 
       for (const [index, band] of queued) {
-        const echoed = await ds3.setEqBand(options.modeIndex.value, {
+        const echoed = await ds3.setEqBand(this.options.modeIndex.value, {
           bandIndex: band.bandIndex,
           filterType: band.filterType,
           centerFreq: band.centerFreq,
@@ -85,89 +94,84 @@ export function useEqBandEdits(options: EqBandEditOptions) {
           gain: band.gain,
         });
 
-        if (!pendingBands.has(index)) {
-          options.bands.value = options.bands.value.map(
-            (existing, bandIndex) => bandIndex === index ? echoed : existing,
+        if (!this.pendingBands.has(index)) {
+          this.options.bands.value = this.options.bands.value.map(
+            (existing, bandIndex) => (bandIndex === index ? echoed : existing),
           );
+          this.options.onChange?.();
         }
       }
     });
   }
 
-  function setGain(index: number, value: number): void {
+  setGain(index: number, value: number): void {
     const rounded = Math.round(value * 10) / 10;
-    if (options.bands.value[index]?.gain !== rounded) {
-      commitBand(index, { gain: rounded });
+    if (this.options.bands.value[index]?.gain !== rounded) {
+      this.commitBand(index, { gain: rounded });
     }
   }
 
-  function setFrequency(index: number, value: string): void {
+  setFrequency(index: number, value: string): void {
     const frequency = Number(value);
     if (!Number.isFinite(frequency) || frequency < 20 || frequency > 20000) {
       return;
     }
-    const current = options.bands.value[index];
+    const current = this.options.bands.value[index];
     if (!current || Math.round(current.centerFreq) === Math.round(frequency)) {
       return;
     }
-    commitBand(index, { centerFreq: frequency });
+    this.commitBand(index, { centerFreq: frequency });
   }
 
-  function setQ(index: number, value: string): void {
+  setQ(index: number, value: string): void {
     const q = Number(value);
     if (!Number.isFinite(q) || q <= 0 || q > 20) {
       return;
     }
-    const current = options.bands.value[index];
+    const current = this.options.bands.value[index];
     if (current && (current.q ?? 0.71) !== q) {
-      commitBand(index, { q });
+      this.commitBand(index, { q });
     }
   }
 
-  function setPreGain(value: number): void {
+  setPreGain(value: number): void {
     const gain = Math.max(DS3_PRE_GAIN_MIN, Math.min(0, Math.round(value)));
-    if (gain === options.preGain.value) {
+    if (gain === this.options.preGain.value) {
       return;
     }
-    options.preGain.value = gain;
-    pendingPreGain = gain;
-    scheduleFlush();
+    this.options.preGain.value = gain;
+    this.options.onChange?.();
+    this.pendingPreGain = gain;
+    this.scheduleFlush();
   }
 
   /** Drop optimistic edits that must not run after a wholesale mode reset. */
-  function discardPending(): void {
-    if (commitTimer) {
-      clearTimeout(commitTimer);
-      commitTimer = undefined;
+  discardPending(): void {
+    if (this.commitTimer) {
+      clearTimeout(this.commitTimer);
+      this.commitTimer = undefined;
     }
-    pendingBands.clear();
-    pendingPreGain = undefined;
+    this.pendingBands.clear();
+    this.pendingPreGain = undefined;
   }
 
-  function dispose(): void {
-    if (commitTimer) {
-      clearTimeout(commitTimer);
-      commitTimer = undefined;
+  dispose(): void {
+    if (this.commitTimer) {
+      clearTimeout(this.commitTimer);
+      this.commitTimer = undefined;
     }
-    // Best effort: capture the final edit before this panel is detached.
     if (
-      (pendingBands.size > 0 || pendingPreGain !== undefined)
-      && !options.busy.value
+      (this.pendingBands.size > 0 || this.pendingPreGain !== undefined)
+      && !this.options.busy.value
       && activeDs3()
     ) {
-      flush();
+      this.flush();
     }
-    pendingBands.clear();
-    pendingPreGain = undefined;
+    this.pendingBands.clear();
+    this.pendingPreGain = undefined;
   }
+}
 
-  return {
-    commitBand,
-    setGain,
-    setFrequency,
-    setQ,
-    setPreGain,
-    discardPending,
-    dispose,
-  };
+export function useEqBandEdits(options: EqBandEditOptions): EqBandEditor {
+  return new EqBandEditor(options);
 }

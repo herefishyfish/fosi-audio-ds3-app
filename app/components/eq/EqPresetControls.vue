@@ -1,31 +1,56 @@
 <template>
   <StackLayout class="panel">
-    <Label class="section-title">{{ localize('eq.preset') }}</Label>
+    <Label class="section-title" :text="presetLabel" />
     <Button
       class="choice-button"
       :isEnabled="!reloading"
-      @tap="emit('choose')"
-    >{{ name }}</Button>
+      :text="name"
+      @tap="onChoose"
+    />
     <Button
       v-if="editable"
       class="ghost mt-2"
       :isEnabled="!reloading"
-      @tap="emit('reset')"
-    >{{ localize('eq.resetBands') }}</Button>
+      :text="resetLabel"
+      @tap="onReset"
+    />
   </StackLayout>
 </template>
 
-<script setup lang="ts">
+<script lang="ts">
+import { defineComponent, type PropType } from 'nativescript-vue';
+
 import { localize } from '~/localization';
 
-defineProps<{
-  name: string;
-  editable: boolean;
-  reloading: boolean;
-}>();
-
-const emit = defineEmits<{
-  (event: 'choose'): void;
-  (event: 'reset'): void;
-}>();
+export default defineComponent({
+  props: {
+    name: { type: String, required: true },
+    editable: { type: Boolean, required: true },
+    reloading: { type: Boolean, required: true },
+    chooseHandler: {
+      type: Function as PropType<() => void>,
+      required: true,
+    },
+    resetHandler: {
+      type: Function as PropType<() => void>,
+      required: true,
+    },
+  },
+  computed: {
+    presetLabel(): string {
+      return localize('eq.preset');
+    },
+    resetLabel(): string {
+      return localize('eq.resetBands');
+    },
+  },
+  methods: {
+    onChoose(): void {
+      this.chooseHandler();
+    },
+    onReset(): void {
+      this.resetHandler();
+    },
+  },
+});
 </script>

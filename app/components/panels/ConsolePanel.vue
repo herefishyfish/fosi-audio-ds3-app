@@ -2,103 +2,107 @@
   <ScrollView>
     <StackLayout class="p-3">
       <StackLayout class="panel">
-        <Label class="section-title">{{ localize('console.readBeforeWrite') }}</Label>
+        <Label class="section-title" :text="localize('console.readBeforeWrite')" />
         <Label
           class="text-sm muted"
           textWrap="true"
-        >{{ localize('console.warning') }}</Label>
+          :text="localize('console.warning')"
+        />
         <Label
           class="text-sm chip chip-warn mt-2"
           textWrap="true"
-        >{{ localize('console.blocked', unsafeRangeLabel, unsafeNames) }}</Label>
+          :text="localize('console.blocked', unsafeRangeLabel, unsafeNames)"
+        />
       </StackLayout>
 
       <!-- DS3 protocol console: send a named command with a hex payload. -->
       <StackLayout class="panel">
-        <Label class="section-title">{{ localize('console.commandTitle') }}</Label>
+        <Label class="section-title" :text="localize('console.commandTitle')" />
         <Label
           v-if="!ds3Ready"
           class="text-sm log-error"
           textWrap="true"
-        >{{ localize('console.notConnected') }}</Label>
+          :text="localize('console.notConnected')"
+        />
 
-        <template v-else>
-          <Label class="muted text-xs">{{ localize('console.command') }}</Label>
+        <StackLayout v-else>
+          <Label class="muted text-xs" :text="localize('console.command')" />
           <WrapLayout class="mb-2">
             <Button
               v-for="entry in readCommands"
               :key="entry.name"
-              class="mr-1 mb-1"
-              :class="entry.value === command ? 'on' : ''"
+              :class="entry.value === command ? 'mr-1 mb-1 on' : 'mr-1 mb-1'"
+              :text="entry.label"
               @tap="command = entry.value"
-            >{{ entry.label }}</Button>
+            />
           </WrapLayout>
 
-          <Label class="muted text-xs">{{ localize('console.payload') }}</Label>
+          <Label class="muted text-xs" :text="localize('console.payload')" />
           <TextField v-model="payload" hint="00" autocapitalizationType="none" />
 
-          <Label class="mono muted mt-2" textWrap="true">{{ packetPreview }}</Label>
+          <Label class="mono muted mt-2" textWrap="true" :text="packetPreview" />
 
           <WrapLayout class="mt-2">
-            <Button class="mr-1 on" @tap="sendDs3(true)">{{ localize('console.sendRead') }}</Button>
-            <Button class="ghost" @tap="sendDs3(false)">{{ localize('console.sendOnly') }}</Button>
+            <Button class="mr-1 on" :text="localize('console.sendRead')" @tap="sendDs3(true)" />
+            <Button class="ghost" :text="localize('console.sendOnly')" @tap="sendDs3(false)" />
           </WrapLayout>
-        </template>
+        </StackLayout>
       </StackLayout>
 
       <!-- Raw HID, for when the protocol layer itself is suspect. -->
       <StackLayout v-if="hidInterfaces.length > 0" class="panel">
-        <Label class="section-title">{{ localize('console.rawHid') }}</Label>
+        <Label class="section-title" :text="localize('console.rawHid')" />
         <WrapLayout class="mb-2">
           <Button
             v-for="hid in hidInterfaces"
             :key="hid.interfaceNumber"
-            class="mr-1 mb-1"
-            :class="hid.interfaceNumber === selectedHid ? 'on' : ''"
+            :class="hid.interfaceNumber === selectedHid ? 'mr-1 mb-1 on' : 'mr-1 mb-1'"
+            :text="localize('console.interface', String(hid.interfaceNumber))"
             @tap="selectHid(hid.interfaceNumber)"
-          >{{ localize('console.interface', String(hid.interfaceNumber)) }}</Button>
+          />
         </WrapLayout>
 
         <WrapLayout>
-          <Button class="mr-1 mb-1" @tap="claimHid">{{ localize('console.claim') }}</Button>
-          <Button class="mr-1 mb-1" @tap="fetchReportDescriptor">{{ localize('console.reportDescriptor') }}</Button>
-          <Button class="mr-1 mb-1" @tap="readInterrupt">{{ localize('console.readInterrupt') }}</Button>
+          <Button class="mr-1 mb-1" :text="localize('console.claim')" @tap="claimHid" />
+          <Button class="mr-1 mb-1" :text="localize('console.reportDescriptor')" @tap="fetchReportDescriptor" />
+          <Button class="mr-1 mb-1" :text="localize('console.readInterrupt')" @tap="readInterrupt" />
         </WrapLayout>
 
         <Label
           v-if="reportSummaries.length > 0"
           class="mono muted mt-2"
           textWrap="true"
-        >{{ reportSummaries.join('\n') }}</Label>
+          :text="reportSummaries.join('\n')"
+        />
 
         <StackLayout class="divider" />
 
         <GridLayout columns="*, *" rows="auto">
           <StackLayout col="0" class="mr-2">
-            <Label class="muted text-xs">{{ localize('console.reportId') }}</Label>
+            <Label class="muted text-xs" :text="localize('console.reportId')" />
             <TextField v-model="reportId" hint="01" autocapitalizationType="none" />
           </StackLayout>
           <StackLayout col="1">
-            <Label class="muted text-xs">{{ localize('console.length') }}</Label>
+            <Label class="muted text-xs" :text="localize('console.length')" />
             <TextField v-model="reportLength" hint="63" keyboardType="number" />
           </StackLayout>
         </GridLayout>
 
-        <Button class="mt-2" @tap="getFeatureReport">{{ localize('console.getFeature') }}</Button>
+        <Button class="mt-2" :text="localize('console.getFeature')" @tap="getFeatureReport" />
       </StackLayout>
 
       <StackLayout class="panel">
-        <Label class="section-title">{{ localize('console.log') }}</Label>
+        <Label class="section-title" :text="localize('console.log')" />
         <StackLayout>
           <Label
             v-for="entry in reversedLog"
             :key="entry.at + entry.message"
-            class="mono"
-            :class="entry.level === 'error' ? 'log-error' : 'muted'"
+            :class="entry.level === 'error' ? 'mono log-error' : 'mono muted'"
             textWrap="true"
-          >{{ `${time(entry.at)}  ${entry.message}` }}</Label>
+            :text="`${time(entry.at)}  ${entry.message}`"
+          />
         </StackLayout>
-        <Button class="mt-2" @tap="clearLog">{{ localize('console.clearLog') }}</Button>
+        <Button class="mt-2" :text="localize('console.clearLog')" @tap="clearLog()" />
       </StackLayout>
     </StackLayout>
   </ScrollView>
@@ -123,10 +127,6 @@ import { activeDs3, activeHid, clearLog, logError, logInfo, store } from '~/stor
 const unsafeRangeLabel = `${hex(DS3_UNSAFE_RANGE.min)}-${hex(DS3_UNSAFE_RANGE.max)}`;
 const unsafeNames = Object.values(DS3_UNSAFE_COMMANDS).slice(0, 3).join(', ') + ', ...';
 
-/**
- * Offer the GET commands first: they are the safe ones, and reading state is what
- * you actually want a console for.
- */
 const readCommands = Object.entries(Ds3Command)
   .filter(([name]) => name.startsWith('GET_'))
   .map(([name, value]) => ({
@@ -186,9 +186,6 @@ async function sendDs3(readReply: boolean): Promise<void> {
 
   try {
     const bytes = fromHex(payload.value);
-    // The payload crosses to the worker as bytes rather than as the fill callback
-    // `Ds3Client.send` takes. The client still refuses the OTA range itself, so no
-    // check is needed here.
     await ds3.send(command.value, bytes);
     logInfo(`DS3 -> ${hex(command.value)} [${toHex(bytes)}]`);
 
@@ -248,7 +245,7 @@ async function fetchReportDescriptor(): Promise<void> {
 async function readInterrupt(): Promise<void> {
   try {
     const { interfaceNumber, client } = currentHid();
-    const data = await client.readInterrupt(300);
+    const data = await client.readInterrupt(300, 64);
     logInfo(
       data.length > 0
         ? `HID ${interfaceNumber} interrupt IN: [${toHex(data)}]`

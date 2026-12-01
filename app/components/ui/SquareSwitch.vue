@@ -1,17 +1,14 @@
 <template>
   <Switch
-    width="52"
-    height="26"
     :checked="checked"
     :isEnabled="isEnabled"
-    :color="isAndroid ? undefined : color"
     @loaded="onLoaded"
     @unloaded="onUnloaded"
     @checkedChange="onNativeChange"
   />
 </template>
 
-<script setup lang="ts">
+<script lang="ts">
 import {
   Color,
   Utils,
@@ -19,148 +16,144 @@ import {
   type EventData,
   type Switch as NativeScriptSwitch,
 } from '@nativescript/core';
-import { onUnmounted, watch } from 'nativescript-vue';
+import { defineComponent, type PropType } from 'nativescript-vue';
 
-const props = withDefaults(defineProps<{
-  checked: boolean;
-  isEnabled?: boolean;
-  color?: string;
-}>(), {
-  isEnabled: true,
-  color: '#FF4D00',
-});
+import {
+  allocateSwitchId,
+  deleteSwitchState,
+  ensureSwitchState,
+  getSwitchState,
+} from './native-handles';
 
-const emit = defineEmits<{
-  (event: 'checkedChange', value: { value: boolean }): void;
-}>();
-
-const OFF_TRACK = new Color('#383838').argb;
-let androidView: android.widget.Switch | undefined;
-let trackAnimator: android.animation.ValueAnimator | undefined;
-let trackCleanupTimer: ReturnType<typeof setTimeout> | undefined;
-let currentTrackColor = OFF_TRACK;
-
-function cancelTrackAnimation(): void {
-  const animator = trackAnimator;
-  // Clear our identity first: Android can deliver one last update while cancel()
-  // is unwinding, and that stale update must not put its colour filter back.
-  trackAnimator = undefined;
-  animator?.cancel();
-  if (trackCleanupTimer) {
-    clearTimeout(trackCleanupTimer);
-    trackCleanupTimer = undefined;
-  }
-}
-
-function restoreTrackSelector(view: android.widget.Switch): void {
-  cancelTrackAnimation();
-  view.getTrackDrawable().clearColorFilter();
-  currentTrackColor = view.isChecked() ? new Color(props.color).argb : OFF_TRACK;
-  view.refreshDrawableState();
-  view.invalidate();
-}
-
-/**
- * Keep the real android.widget.Switch and replace only its native drawables.
- * The XML selectors handle checked and disabled colours; Android continues to
- * own touch handling, accessibility and thumb positioning.
- */
-function onLoaded(event: EventData): void {
-  if (!isAndroid) {
-    return;
-  }
-
-  const control = event.object as NativeScriptSwitch;
-  const view = control.android as android.widget.Switch;
-  androidView = view;
-  currentTrackColor = props.checked ? new Color(props.color).argb : OFF_TRACK;
-  const context = view.getContext();
-  const resources = context.getResources();
-  const packageName = context.getPackageName();
-  const trackId = resources.getIdentifier('square_switch_track', 'drawable', packageName);
-  const thumbId = resources.getIdentifier('square_switch_thumb', 'drawable', packageName);
-
-  view.setShowText(false);
-  view.setSplitTrack(false);
-  view.setSwitchMinWidth(Utils.layout.toDevicePixels(52));
-  view.setSwitchPadding(0);
-  view.setThumbTextPadding(0);
-  view.setPadding(0, 0, 0, 0);
-  view.setBackgroundColor(android.graphics.Color.TRANSPARENT);
-  view.setTrackDrawable(androidx.core.content.ContextCompat.getDrawable(context, trackId));
-  view.setThumbDrawable(androidx.core.content.ContextCompat.getDrawable(context, thumbId));
-  restoreTrackSelector(view);
-  view.requestLayout();
-}
-
-function onNativeChange(event: { value: boolean }): void {
-  animateTrack(event.value);
-  emit('checkedChange', event);
-}
-
-function onUnloaded(): void {
-  cancelTrackAnimation();
-  androidView = undefined;
-}
-
-function animateTrack(checked: boolean): void {
-  const view = androidView;
-  if (!isAndroid || !view || !view.isEnabled()) {
-    return;
-  }
-
-  cancelTrackAnimation();
-  const target = checked ? new Color(props.color).argb : OFF_TRACK;
-  const colors = Array.create(java.lang.Object, 2);
-  colors[0] = java.lang.Integer.valueOf(currentTrackColor);
-  colors[1] = java.lang.Integer.valueOf(target);
-
-  const animator = android.animation.ValueAnimator.ofObject(
-    new android.animation.ArgbEvaluator(),
-    colors,
-  );
-  animator.setDuration(140);
-  animator.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener({
-    onAnimationUpdate(valueAnimator) {
-      if (trackAnimator !== valueAnimator || !view.isEnabled()) {
+export default defineComponent({
+  props: {
+    checked: { type: Boolean, required: true },
+    isEnabled: { type: Boolean, required: true },
+    color: { type: String, required: true },
+    checkedChangeHandler: {
+      type: Function as PropType<(event: { value: boolean }) => void>,
+      required: true,
+    },
+  },
+  data() {
+    return {
+      switchId: allocateSwitchId(),
+      offTrack: new Color('#383838').argb,
+      trackCleanupTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+      currentTrackColor: new Color('#383838').argb,
+    };
+  },
+  watch: {
+    isEnabled(): void {
+      const view = getSwitchState(this.switchId)?.androidView;
+      if (!isAndroid || !view) {
         return;
       }
-      currentTrackColor = valueAnimator.getAnimatedValue().intValue();
-      view.getTrackDrawable().setColorFilter(
-        currentTrackColor,
-        android.graphics.PorterDuff.Mode.SRC_IN,
-      );
-      view.invalidate();
+      this.restoreTrackSelector(view);
     },
-  }));
-  trackAnimator = animator;
-  animator.start();
-
-  // The filter exists only for the tween. Afterwards the state-list drawable
-  // owns the colour again, including programmatic checked and disabled changes.
-  trackCleanupTimer = setTimeout(() => {
-    trackCleanupTimer = undefined;
-    if (trackAnimator === animator) {
-      trackAnimator = undefined;
+  },
+  methods: {
+    cancelTrackAnimation(): void {
+      const state = getSwitchState(this.switchId);
+      const animator = state?.trackAnimator;
+      if (state) {
+        state.trackAnimator = undefined;
+      }
+      animator?.cancel();
+      if (this.trackCleanupTimer) {
+        clearTimeout(this.trackCleanupTimer);
+        this.trackCleanupTimer = undefined;
+      }
+    },
+    restoreTrackSelector(view: android.widget.Switch): void {
+      this.cancelTrackAnimation();
       view.getTrackDrawable().clearColorFilter();
-      currentTrackColor = view.isChecked() ? new Color(props.color).argb : OFF_TRACK;
+      view.getThumbDrawable().clearColorFilter();
+      this.currentTrackColor = view.isChecked() ? new Color(this.color).argb : this.offTrack;
       view.refreshDrawableState();
       view.invalidate();
-    }
-  }, 160);
-}
+    },
+    onLoaded(event: EventData): void {
+      if (!isAndroid) {
+        return;
+      }
 
-// A tint left by the colour animation would mask the selector's disabled state.
-watch(
-  () => props.isEnabled,
-  () => {
-    const view = androidView;
-    if (!isAndroid || !view) {
-      return;
-    }
-    restoreTrackSelector(view);
+      const control = event.object as NativeScriptSwitch;
+      const view = control.android as android.widget.Switch;
+      ensureSwitchState(this.switchId).androidView = view;
+      this.currentTrackColor = this.checked ? new Color(this.color).argb : this.offTrack;
+      const context = view.getContext();
+      const resources = context.getResources();
+      const packageName = context.getPackageName();
+      const trackId = resources.getIdentifier('square_switch_track', 'drawable', packageName);
+      const thumbId = resources.getIdentifier('square_switch_thumb', 'drawable', packageName);
+
+      view.setShowText(false);
+      view.setSplitTrack(false);
+      view.setSwitchMinWidth(Utils.layout.toDevicePixels(52));
+      view.setSwitchPadding(0);
+      view.setThumbTextPadding(0);
+      view.setPadding(0, 0, 0, 0);
+      view.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+      view.setTrackDrawable(androidx.core.content.ContextCompat.getDrawable(context, trackId));
+      view.setThumbDrawable(androidx.core.content.ContextCompat.getDrawable(context, thumbId));
+      this.restoreTrackSelector(view);
+      view.requestLayout();
+    },
+    onNativeChange(event: { value: boolean }): void {
+      this.animateTrack(event.value);
+      this.checkedChangeHandler(event);
+    },
+    onUnloaded(): void {
+      this.cancelTrackAnimation();
+      deleteSwitchState(this.switchId);
+    },
+    animateTrack(checked: boolean): void {
+      const state = getSwitchState(this.switchId);
+      const view = state?.androidView;
+      if (!isAndroid || !state || !view || !view.isEnabled()) {
+        return;
+      }
+
+      this.cancelTrackAnimation();
+      const target = checked ? new Color(this.color).argb : this.offTrack;
+      const colors = Array.create(java.lang.Object, 2);
+      colors[0] = java.lang.Integer.valueOf(this.currentTrackColor);
+      colors[1] = java.lang.Integer.valueOf(target);
+
+      const animator = android.animation.ValueAnimator.ofObject(
+        new android.animation.ArgbEvaluator(),
+        colors,
+      );
+      animator.setDuration(140);
+      animator.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener({
+        onAnimationUpdate: (valueAnimator) => {
+          if (state.trackAnimator !== valueAnimator || !view.isEnabled()) {
+            return;
+          }
+          this.currentTrackColor = valueAnimator.getAnimatedValue().intValue();
+          view.getTrackDrawable().setColorFilter(
+            this.currentTrackColor,
+            android.graphics.PorterDuff.Mode.SRC_IN,
+          );
+          view.invalidate();
+        },
+      }));
+      state.trackAnimator = animator;
+      animator.start();
+
+      this.trackCleanupTimer = setTimeout(() => {
+        this.trackCleanupTimer = undefined;
+        if (state.trackAnimator === animator) {
+          state.trackAnimator = undefined;
+          view.getTrackDrawable().clearColorFilter();
+          view.getThumbDrawable().clearColorFilter();
+          this.currentTrackColor = view.isChecked() ? new Color(this.color).argb : this.offTrack;
+          view.refreshDrawableState();
+          view.invalidate();
+        }
+      }, 160);
+    },
   },
-);
-
-onUnmounted(cancelTrackAnimation);
+});
 </script>

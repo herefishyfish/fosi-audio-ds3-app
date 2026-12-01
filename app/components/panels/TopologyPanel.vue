@@ -2,14 +2,15 @@
   <GridLayout rows="auto, *">
     <StackLayout row="0" class="p-3 pb-0">
       <StackLayout class="panel">
-        <Label class="section-title">{{ localize('topology.summary') }}</Label>
-        <Label class="text-sm mono" textWrap="true">{{ summary }}</Label>
+        <Label class="section-title" :text="localize('topology.summary')" />
+        <Label class="text-sm mono" textWrap="true" :text="summary" />
         <Label
-          v-for="warning in topology?.warnings ?? []"
+          v-for="warning in warnings"
           :key="warning"
           class="text-xs chip chip-warn mt-2"
           textWrap="true"
-        >{{ warning }}</Label>
+          :text="warning"
+        />
       </StackLayout>
 
       <GridLayout columns="*, auto" class="mb-2">
@@ -17,8 +18,13 @@
           col="0"
           class="section-title"
           verticalAlignment="center"
-        >{{ localize('topology.descriptors', String(descriptors.length)) }}</Label>
-        <Button col="1" @tap="showHex = !showHex">{{ showHex ? localize('topology.hideBytes') : localize('topology.showBytes') }}</Button>
+          :text="localize('topology.descriptors', String(descriptors.length))"
+        />
+        <Button
+          col="1"
+          :text="showHex ? localize('topology.hideBytes') : localize('topology.showBytes')"
+          @tap="showHex = !showHex"
+        />
       </GridLayout>
     </StackLayout>
 
@@ -28,20 +34,21 @@
       <template #default="{ item }">
         <StackLayout class="py-2" :marginLeft="item.depth * 12">
           <GridLayout columns="*, auto">
-            <Label col="0" class="text-sm" textWrap="true">{{ item.summary }}</Label>
-            <Label col="1" class="chip" verticalAlignment="top">{{ item.typeName }}</Label>
+            <Label col="0" class="text-sm" textWrap="true" :text="item.summary" />
+            <Label col="1" class="chip" verticalAlignment="top" :text="item.typeName" />
           </GridLayout>
           <Label
-            v-for="detail in item.details"
-            :key="detail"
+            v-if="item.details.length > 0"
             class="mono muted"
             textWrap="true"
-          >{{ detail }}</Label>
+            :text="item.details.join('\n')"
+          />
           <Label
             v-if="showHex"
             class="mono muted mt-1"
             textWrap="true"
-          >{{ `@${item.offset}  ${item.hexBytes}` }}</Label>
+            :text="`@${item.offset}  ${item.hexBytes}`"
+          />
           <StackLayout class="divider" />
         </StackLayout>
       </template>
@@ -60,6 +67,7 @@ const showHex = ref(false);
 const topology = store.topology;
 
 const descriptors = computed(() => topology.value?.descriptors ?? []);
+const warnings = computed(() => topology.value?.warnings ?? []);
 
 const summary = computed(() => {
   const parsed = topology.value;

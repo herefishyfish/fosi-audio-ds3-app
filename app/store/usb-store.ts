@@ -6,7 +6,7 @@
  * `lastError` rather than thrown at the UI.
  */
 
-import { reactive, ref } from 'nativescript-vue';
+import { ref } from 'nativescript-vue';
 import type { Ref } from 'nativescript-vue';
 
 import type { Setting, SettingContext, SettingValue } from '~/devices';
@@ -27,6 +27,11 @@ export interface LogEntry {
   /** `info` for narration, `error` for anything that failed. */
   level: 'info' | 'error';
   message: string;
+}
+
+export interface SettingWritePayload {
+  key: string;
+  value: number | boolean;
 }
 
 /** A setting plus its live value and per-setting error state. */
@@ -58,9 +63,22 @@ const connectedDevice = ref<UsbDeviceInfo | undefined>(undefined);
 const topology = ref<DeviceTopology | undefined>(undefined);
 const isKnownDs3 = ref(false);
 const demoMode = ref(false);
-const settings = reactive(new Map<string, LiveSetting>());
+const settings = ref<Record<string, LiveSetting>>({});
+
+function getSetting(key: string): LiveSetting | undefined {
+  return settings.value[key];
+}
+
+function setSetting(key: string, live: LiveSetting): void {
+  settings.value = { ...settings.value, [key]: live };
+}
+
+function clearSettings(): void {
+  settings.value = {};
+}
 const settingOrder = ref<string[]>([]);
 const connecting = ref(false);
+const reconnecting = ref(false);
 const eqEnabled = ref(false);
 
 /**
@@ -90,6 +108,35 @@ const hidClients = new Map<number, HidClientAsync>();
 let workerDeviceOpen = false;
 let pendingReconnect = false;
 let reconnectFallbackTimer: ReturnType<typeof setTimeout> | undefined;
+let reconnectErrorTimer: ReturnType<typeof setTimeout> | undefined;
+
+function setPendingReconnect(active: boolean): void {
+  pendingReconnect = active;
+  reconnecting.value = active;
+  if (!active) {
+    if (reconnectFallbackTimer) {
+      clearTimeout(reconnectFallbackTimer);
+      reconnectFallbackTimer = undefined;
+    }
+    if (reconnectErrorTimer) {
+      clearTimeout(reconnectErrorTimer);
+      reconnectErrorTimer = undefined;
+    }
+  }
+}
+
+function armReconnectFallback(timeoutMs = 10000): void {
+  if (reconnectFallbackTimer) {
+    clearTimeout(reconnectFallbackTimer);
+  }
+  reconnectFallbackTimer = setTimeout(() => {
+    reconnectFallbackTimer = undefined;
+    setPendingReconnect(false);
+    if (connectedDevice.value) {
+      void refreshAllSettings().then(refreshEqState);
+    }
+  }, timeoutMs);
+}
 
 let listenersWired = false;
 
@@ -118,13 +165,13 @@ function applyHardwareState(delta: HardwareStateDelta): void {
     if (value === undefined) {
       continue;
     }
-    const live = settings.get(key);
+    const live = getSetting(key);
     // Writes and active gestures keep ownership of their optimistic value. Setter
     // echoes and worker transactions reconcile anything the device did not adopt.
     if (!live || live.busy || isHeld(key) || live.value === value) {
       continue;
     }
-    settings.set(key, { ...live, value, error: undefined });
+    setSetting(key, { ...live, value, error: undefined });
   }
 }
 
@@ -160,11 +207,7 @@ function wireListeners(): void {
     appendLog('info', `Attached: ${describeDevice(device)}`);
     refreshDevices();
     if (pendingReconnect && isKnownDs3Device(device)) {
-      pendingReconnect = false;
-      if (reconnectFallbackTimer) {
-        clearTimeout(reconnectFallbackTimer);
-        reconnectFallbackTimer = undefined;
-      }
+      setPendingReconnect(false);
       // Mark the scheduled reconnect immediately so the visible Home page does
       // not race this callback by opening the same USB device itself.
       connecting.value = true;
@@ -289,10 +332,14 @@ export async function connect(device: UsbDeviceInfo): Promise<boolean> {
 }
 
 async function loadSettings(): Promise<void> {
-  settings.clear();
+  const sessionDeviceKey = connectedDevice.value?.key;
+  clearSettings();
   settingOrder.value = [];
 
   const built = await buildSettings(context());
+  if (connectedDevice.value?.key !== sessionDeviceKey) {
+    return;
+  }
   const order: string[] = [];
 
   // Each control is published as soon as it has been read, so the screen fills in
@@ -305,11 +352,17 @@ async function loadSettings(): Promise<void> {
       live.error = errorMessage(error);
       appendLog('error', `Reading "${setting.label}" failed: ${live.error}`);
     }
-    settings.set(setting.key, live);
+    if (connectedDevice.value?.key !== sessionDeviceKey) {
+      return;
+    }
+    setSetting(setting.key, live);
     order.push(setting.key);
     settingOrder.value = [...order];
   }
 
+  if (connectedDevice.value?.key !== sessionDeviceKey) {
+    return;
+  }
   await refreshEqState();
   appendLog('info', `Built ${order.length} control${order.length === 1 ? '' : 's'}`);
 }
@@ -366,7 +419,7 @@ function isHeld(key: string): boolean {
  * finger used to be. Hardware-button polling is handled separately by the worker.
  */
 export async function refreshSetting(key: string): Promise<void> {
-  const live = settings.get(key);
+  const live = getSetting(key);
   if (!live || live.busy || isHeld(key)) {
     return;
   }
@@ -377,14 +430,14 @@ export async function refreshSetting(key: string): Promise<void> {
     // flight, and clobbering its optimistic value with a stale read is exactly
     // the "tap twice" bug this store works to avoid. Same for a drag that started
     // while the read was in flight.
-    const current = settings.get(key);
+    const current = getSetting(key);
     if (current && !current.busy && !isHeld(key)) {
-      settings.set(key, { ...current, value, error: undefined });
+      setSetting(key, { ...current, value, error: undefined });
     }
   } catch (error) {
-    const current = settings.get(key);
+    const current = getSetting(key);
     if (current) {
-      settings.set(key, { ...current, error: errorMessage(error) });
+      setSetting(key, { ...current, error: errorMessage(error) });
     }
   }
 }
@@ -424,7 +477,7 @@ const pendingWrites = new Map<string, SettingValue>();
  * accepted rather than what we asked for.
  */
 export async function writeSetting(key: string, value: SettingValue): Promise<void> {
-  const live = settings.get(key);
+  const live = getSetting(key);
   if (!live || live.setting.kind === 'info') {
     return;
   }
@@ -436,27 +489,29 @@ export async function writeSetting(key: string, value: SettingValue): Promise<vo
   if (live.busy) {
     pendingWrites.set(key, value);
     holdSetting(key);
-    settings.set(key, { ...live, value });
+    setSetting(key, { ...live, value });
     return;
   }
 
   const setting = live.setting;
   const previous = live.value;
+  const sessionDeviceKey = connectedDevice.value?.key;
+  // Armed only for writes that really do restart the device: leaving the flag
+  // set otherwise hijacks an unrelated later attach.
+  const restarting = !demoMode.value && reenumeratesDevice(key);
   // Keep background reads off this control for a moment: a write means the user is
   // working it, and a poll landing mid-drag fights the finger.
   holdSetting(key);
-  // Replace the Map entry instead of mutating a nested object, so Vue invalidates
+  // Replace the entry instead of mutating a nested object, so Vue invalidates
   // SettingRow now - the control shows the new value immediately and the worker
   // catches up.
-  settings.set(key, { ...live, value, busy: true, error: undefined });
+  setSetting(key, { ...live, value, busy: true, error: undefined });
 
   try {
     let adopted: SettingValue | undefined;
-    // Armed only for writes that really do restart the device: leaving the flag
-    // set otherwise hijacks an unrelated later attach.
-    const restarting = !demoMode.value && reenumeratesDevice(key);
     if (restarting) {
-      pendingReconnect = true;
+      setPendingReconnect(true);
+      armReconnectFallback(10000);
     }
 
     switch (setting.kind) {
@@ -494,7 +549,9 @@ export async function writeSetting(key: string, value: SettingValue): Promise<vo
 
     appendLog('info', `Set ${setting.label} to ${formatValue(setting, value)}`);
 
-    settings.set(key, { ...live, value, busy: false, error: undefined });
+    if (connectedDevice.value?.key === sessionDeviceKey) {
+      setSetting(key, { ...live, value, busy: false, error: undefined });
+    }
 
     // Demo mode never re-enumerates, so none of the reconnect paths below run and
     // nothing else refreshes `inUac1` - which decides whether the Control tab
@@ -513,22 +570,39 @@ export async function writeSetting(key: string, value: SettingValue): Promise<vo
     if (restarting) {
       // A failed/unsupported re-enumeration should not arm an unrelated future
       // attachment forever.
-      if (reconnectFallbackTimer) {
-        clearTimeout(reconnectFallbackTimer);
-      }
-      reconnectFallbackTimer = setTimeout(() => {
-        reconnectFallbackTimer = undefined;
-        pendingReconnect = false;
-        if (connectedDevice.value) {
-          void refreshAllSettings().then(refreshEqState);
-        }
-      }, 8000);
+      armReconnectFallback(10000);
     }
   } catch (error) {
-    pendingReconnect = false;
     const message = errorMessage(error);
-    settings.set(key, { ...live, value: previous, busy: false, error: message });
-    appendLog('error', `Writing "${setting.label}" failed: ${message}`);
+    if (restarting) {
+      // The DS3 resets its USB controller immediately on SET_UAC_MODE, often
+      // before the control transfer's status stage completes - so Android
+      // reports Control OUT failed even when the switch succeeded and the DAC
+      // is already rebooting. Keep reconnect armed and only report an error if
+      // the same USB device is still attached after a short grace period.
+      if (connectedDevice.value?.key !== sessionDeviceKey) {
+        appendLog('info', 'The DS3 disconnected while switching USB audio mode; waiting for it to reappear.');
+      } else {
+        appendLog('info', 'USB audio mode transfer ended early; waiting to see if the DS3 restarts.');
+        if (reconnectErrorTimer) {
+          clearTimeout(reconnectErrorTimer);
+        }
+        reconnectErrorTimer = setTimeout(() => {
+          reconnectErrorTimer = undefined;
+          if (connectedDevice.value?.key === sessionDeviceKey) {
+            setPendingReconnect(false);
+            setSetting(key, { ...live, value: previous, busy: false, error: message });
+            appendLog('error', `Writing "${setting.label}" failed: ${message}`);
+          }
+        }, 1500);
+      }
+    } else {
+      setPendingReconnect(false);
+      if (connectedDevice.value?.key === sessionDeviceKey) {
+        setSetting(key, { ...live, value: previous, busy: false, error: message });
+      }
+      appendLog('error', `Writing "${setting.label}" failed: ${message}`);
+    }
   }
 
   // Drain whatever the user did while that was in flight. Recursive rather than
@@ -601,7 +675,7 @@ export async function writeEqEnabled(value: boolean): Promise<void> {
 
 /** Whether the device currently reports upsampling on, per the last read. */
 export function upsampleIsOn(): boolean {
-  const upsample = settings.get('ds3.upsample');
+  const upsample = getSetting('ds3.upsample');
   return Boolean(upsample && !upsample.error && upsample.value === true);
 }
 
@@ -632,10 +706,12 @@ export function formatValue(setting: Setting, value: SettingValue): string {
   switch (setting.kind) {
     case 'switch':
       return value ? 'On' : 'Off';
-    case 'slider':
-      return setting.format
-        ? setting.format(Number(value))
+    case 'slider': {
+      const fmt = setting.format;
+      return fmt
+        ? fmt(Number(value))
         : `${Number(value).toFixed(setting.step < 1 ? 1 : 0)}${setting.unit ? ` ${setting.unit}` : ''}`;
+    }
     case 'choice':
       return setting.options.find((option) => option.value === Number(value))?.label ?? String(value);
     case 'info':
@@ -681,21 +757,21 @@ export async function connectDemoDevice(): Promise<boolean> {
 /** Close the device and clear everything derived from it. */
 export function disconnect(cancelReconnect = true): void {
   if (cancelReconnect) {
-    pendingReconnect = false;
-    if (reconnectFallbackTimer) {
-      clearTimeout(reconnectFallbackTimer);
-      reconnectFallbackTimer = undefined;
-    }
+    setPendingReconnect(false);
+  } else if (reconnectErrorTimer) {
+    clearTimeout(reconnectErrorTimer);
+    reconnectErrorTimer = undefined;
   }
   // A queued write belongs to the session that is ending, not the next one.
   pendingWrites.clear();
   interactionHold.clear();
 
   // Demo mode has no worker; the mock is dropped with the reference.
-  if (ds3 && demoMode.value) {
-    void ds3.release().catch(() => undefined);
-  }
+  const currentDs3 = ds3;
   ds3 = undefined;
+  if (currentDs3 && demoMode.value) {
+    void currentDs3.release().catch(() => undefined);
+  }
   ds3Ready.value = false;
   hidClients.clear();
 
@@ -716,7 +792,7 @@ export function disconnect(cancelReconnect = true): void {
   demoMode.value = false;
   eqEnabled.value = false;
   eqMode.value = 0;
-  settings.clear();
+  clearSettings();
   settingOrder.value = [];
 }
 
@@ -755,6 +831,7 @@ export const store = {
   devices: devices as ReadonlyRef<UsbDeviceInfo[]>,
   scanning: scanning as ReadonlyRef<boolean>,
   connecting: connecting as ReadonlyRef<boolean>,
+  reconnecting: reconnecting as ReadonlyRef<boolean>,
   connectedDevice: connectedDevice as ReadonlyRef<UsbDeviceInfo | undefined>,
   topology: topology as ReadonlyRef<DeviceTopology | undefined>,
   isKnownDs3: isKnownDs3 as ReadonlyRef<boolean>,
@@ -763,7 +840,7 @@ export const store = {
   inUac1: inUac1 as ReadonlyRef<boolean>,
   ds3Ready: ds3Ready as ReadonlyRef<boolean>,
   eqMode: eqMode as ReadonlyRef<number>,
-  settings,
+  settings: settings as ReadonlyRef<Record<string, LiveSetting>>,
   settingOrder: settingOrder as ReadonlyRef<string[]>,
   log: log as ReadonlyRef<LogEntry[]>,
   lastError: lastError as ReadonlyRef<string | undefined>,

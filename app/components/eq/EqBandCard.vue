@@ -6,11 +6,9 @@
       rows="auto"
       @tap="toggle"
     >
-      <Label col="0" class="mono accent" verticalAlignment="center">{{ band.bandIndex + 1 }}</Label>
-      <Label col="1" class="ml-2" verticalAlignment="center">{{ filterTypeLabel }}</Label>
-      <Label col="2" class="mono" verticalAlignment="center">
-        {{ `${Math.round(band.centerFreq)} Hz  ${expanded ? '-' : '+'}` }}
-      </Label>
+      <Label col="0" class="mono accent" verticalAlignment="center" :text="String(band.bandIndex + 1)" />
+      <Label col="1" class="ml-2" verticalAlignment="center" :text="filterTypeLabel" />
+      <Label col="2" class="mono" verticalAlignment="center" :text="headerSummary" />
     </GridLayout>
 
     <!-- Mount on first use, then retain the native controls across collapses. -->
@@ -27,11 +25,12 @@
       <Button
         class="choice-button"
         :isEnabled="editable && !reloading"
-        @tap="emit('chooseFilterType')"
-      >{{ filterTypeLabel }}</Button>
+        :text="filterTypeLabel"
+        @tap="onChooseFilterType"
+      />
 
       <GridLayout columns="auto, *, auto" rows="auto" class="mt-2">
-        <Label col="0" class="mono muted" verticalAlignment="center">GAIN</Label>
+        <Label col="0" class="mono muted" verticalAlignment="center" text="GAIN" />
         <Slider
           col="1"
           class="mx-2"
@@ -39,73 +38,126 @@
           minValue="-30"
           maxValue="30"
           :isEnabled="editable && !reloading"
-          @valueChange="emit('gain', $event.value)"
+          @valueChange="onGainChange"
         />
-        <Label col="2" class="mono" verticalAlignment="center">
-          {{ `${band.gain > 0 ? '+' : ''}${band.gain.toFixed(1)} dB` }}
-        </Label>
+        <Label col="2" class="mono" verticalAlignment="center" :text="gainLabel" />
       </GridLayout>
 
       <GridLayout columns="auto, *, auto, *" rows="auto" class="mt-1">
-        <Label col="0" class="mono muted" verticalAlignment="center">FRQ</Label>
+        <Label col="0" class="mono muted" verticalAlignment="center" text="FRQ" />
         <TextField
           col="1"
           class="mx-2"
           keyboardType="number"
           :text="String(Math.round(band.centerFreq))"
           :isEnabled="editable && !reloading"
-          @textChange="emit('frequency', $event.value)"
+          @textChange="onFrequencyChange"
         />
-        <Label col="2" class="mono muted" verticalAlignment="center">Q</Label>
+        <Label col="2" class="mono muted" verticalAlignment="center" text="Q" />
         <TextField
           col="3"
           class="ml-2"
           keyboardType="number"
           :text="String(band.q ?? 0.71)"
           :isEnabled="editable && !reloading"
-          @textChange="emit('q', $event.value)"
+          @textChange="onQChange"
         />
       </GridLayout>
     </StackLayout>
   </StackLayout>
 </template>
 
-<script setup lang="ts">
-import { computed } from 'nativescript-vue';
+<script lang="ts">
+import type { EventData } from '@nativescript/core';
+import { computed, defineComponent, type PropType } from 'nativescript-vue';
 
 import { useAnimatedDisclosure } from '~/composables/useAnimatedDisclosure';
-import type { Ds3EqBand } from '~/devices/ds3-protocol';
+import type { EqBand } from '~/devices/ds3-protocol';
 
-type Band = Ds3EqBand & { q?: number };
+export default defineComponent({
+  props: {
+    band: { type: Object as PropType<EqBand>, required: true },
+    index: { type: Number, required: true },
+    filterTypeLabel: { type: String, required: true },
+    editable: { type: Boolean, required: true },
+    reloading: { type: Boolean, required: true },
+    initiallyExpanded: { type: Boolean, required: true },
+    chooseFilterTypeHandler: {
+      type: Function as PropType<(index: number) => void>,
+      required: true,
+    },
+    gainHandler: {
+      type: Function as PropType<(index: number, value: number) => void>,
+      required: true,
+    },
+    frequencyHandler: {
+      type: Function as PropType<(index: number, value: string) => void>,
+      required: true,
+    },
+    qHandler: {
+      type: Function as PropType<(index: number, value: string) => void>,
+      required: true,
+    },
+  },
+  setup(props) {
+    const bodyId = computed(() => `band-controls-${props.index}`);
+    const clampedGain = computed(() => Math.max(-30, Math.min(30, props.band.gain)));
+    const disclosure = useAnimatedDisclosure({
+      bodyId: () => bodyId.value,
+      initiallyExpanded: props.initiallyExpanded,
+    });
+    const expanded = computed(() => disclosure.expanded.value);
+    const mounted = computed(() => disclosure.mounted.value);
+    const headerSummary = computed(
+      () => `${Math.round(props.band.centerFreq)} Hz  ${disclosure.expanded.value ? '-' : '+'}`,
+    );
+    const gainLabel = computed(
+      () => `${props.band.gain > 0 ? '+' : ''}${props.band.gain.toFixed(1)} dB`,
+    );
 
-const props = withDefaults(defineProps<{
-  band: Band;
-  index: number;
-  filterTypeLabel: string;
-  editable: boolean;
-  reloading: boolean;
-  initiallyExpanded?: boolean;
-}>(), {
-  initiallyExpanded: false,
-});
+    function onBodyLoaded(event: EventData): void {
+      disclosure.onBodyLoaded(event);
+    }
 
-const emit = defineEmits<{
-  (event: 'chooseFilterType'): void;
-  (event: 'gain', value: number): void;
-  (event: 'frequency', value: string): void;
-  (event: 'q', value: string): void;
-}>();
+    function onBodyUnloaded(event: EventData): void {
+      disclosure.onBodyUnloaded(event);
+    }
 
-const bodyId = computed(() => `band-controls-${props.index}`);
-const clampedGain = computed(() => Math.max(-30, Math.min(30, props.band.gain)));
-const {
-  expanded,
-  mounted,
-  onBodyLoaded,
-  onBodyUnloaded,
-  toggle,
-} = useAnimatedDisclosure({
-  bodyId: () => bodyId.value,
-  initiallyExpanded: props.initiallyExpanded,
+    function toggle(event: EventData): void {
+      disclosure.toggle(event);
+    }
+
+    function onChooseFilterType(): void {
+      props.chooseFilterTypeHandler(props.index);
+    }
+
+    function onGainChange(event: { value: number }): void {
+      props.gainHandler(props.index, event.value);
+    }
+
+    function onFrequencyChange(event: { value: string }): void {
+      props.frequencyHandler(props.index, event.value);
+    }
+
+    function onQChange(event: { value: string }): void {
+      props.qHandler(props.index, event.value);
+    }
+
+    return {
+      bodyId,
+      clampedGain,
+      expanded,
+      mounted,
+      headerSummary,
+      gainLabel,
+      onBodyLoaded,
+      onBodyUnloaded,
+      toggle,
+      onChooseFilterType,
+      onGainChange,
+      onFrequencyChange,
+      onQChange,
+    };
+  },
 });
 </script>

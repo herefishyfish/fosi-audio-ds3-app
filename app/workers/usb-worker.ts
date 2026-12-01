@@ -26,8 +26,8 @@ import { isDs3 } from '~/devices';
 import { Ds3Client, findDs3HidInterface } from '~/devices/ds3-protocol';
 import { parseTopology } from '~/usb/descriptors';
 import { HidClient } from '~/usb/hid';
-import type { UsbSession } from '~/usb';
-import { usb } from '~/usb';
+import { createBackend } from '~/usb/backend';
+import type { UsbBackend, UsbSession } from '~/usb/types';
 import type {
   EqPresetChangeResult,
   GameModeChangeResult,
@@ -38,10 +38,13 @@ import type {
 } from '~/usb/worker-protocol';
 import { decodeBinary, encodeBinary } from '~/usb/worker-protocol';
 
-declare const self: Worker & {
-  onmessage: (event: { data: unknown }) => void;
-  postMessage(message: unknown): void;
-};
+const workerScope = globalThis as unknown as Worker;
+
+let workerBackend: UsbBackend | undefined;
+function usb(): UsbBackend {
+  workerBackend ??= createBackend();
+  return workerBackend;
+}
 
 let session: UsbSession | undefined;
 let ds3: Ds3Client | undefined;
@@ -56,7 +59,7 @@ let lastGainMode: number | undefined;
 let hardwarePollErrorReported = false;
 
 function post(message: WorkerResponse): void {
-  self.postMessage(message);
+  workerScope.postMessage(message);
 }
 
 function log(message: string): void {
@@ -298,7 +301,7 @@ async function handle(request: WorkerRequest): Promise<unknown> {
   }
 }
 
-self.onmessage = async (event) => {
+workerScope.onmessage = async (event) => {
   const request = event.data as WorkerRequest;
   try {
     const value = await handle(request);

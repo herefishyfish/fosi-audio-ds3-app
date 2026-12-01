@@ -11,7 +11,7 @@
  */
 
 import { ApplicationSettings } from '@nativescript/core';
-import { reactive } from 'nativescript-vue';
+import { ref } from 'nativescript-vue';
 
 /**
  * Notices the user can dismiss for good.
@@ -46,10 +46,10 @@ function loadDismissed(): Record<NoticeId, boolean> {
  * Which notices have been dismissed. Read this in templates; write through
  * `dismissNotice` so the change is persisted rather than lost on next launch.
  */
-export const dismissedNotices = reactive(loadDismissed());
+export const dismissedNotices = ref(loadDismissed());
 
 export function dismissNotice(id: NoticeId): void {
-  dismissedNotices[id] = true;
+  dismissedNotices.value = { ...dismissedNotices.value, [id]: true };
   ApplicationSettings.setBoolean(storageKey(id), true);
 }
 
@@ -60,8 +60,10 @@ export function dismissNotice(id: NoticeId): void {
  * so this exists to be wired to one when there is.
  */
 export function resetNotices(): void {
+  const next = { ...dismissedNotices.value };
   for (const id of Object.values(NOTICE)) {
-    dismissedNotices[id] = false;
+    next[id] = false;
     ApplicationSettings.setBoolean(storageKey(id), false);
   }
+  dismissedNotices.value = next;
 }

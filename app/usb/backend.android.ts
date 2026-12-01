@@ -436,7 +436,7 @@ class AndroidUsbBackend implements UsbBackend {
     const map = this.manager.getDeviceList();
     const iterator = map.values().iterator();
     while (iterator.hasNext()) {
-      const device = iterator.next();
+      const device = iterator.next() as android.hardware.usb.UsbDevice;
       devices.push(describeDevice(device, this.manager.hasPermission(device)));
     }
 

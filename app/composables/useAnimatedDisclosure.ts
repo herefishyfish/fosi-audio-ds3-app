@@ -1,6 +1,6 @@
 import { Utils, type EventData, type View } from '@nativescript/core';
 import { cancelAnimationFrame, requestAnimationFrame } from '@nativescript/core/animation-frame';
-import { onUnmounted, ref } from 'nativescript-vue';
+import { ref } from 'nativescript-vue';
 
 interface AnimatedDisclosureOptions {
   bodyId: () => string;
@@ -187,13 +187,12 @@ export function useAnimatedDisclosure(options: AnimatedDisclosureOptions) {
     }
   }
 
-  onUnmounted(cancelAnimation);
-
   return {
     expanded,
     mounted,
     onBodyLoaded,
     onBodyUnloaded,
     toggle,
+    dispose: cancelAnimation,
   };
 }

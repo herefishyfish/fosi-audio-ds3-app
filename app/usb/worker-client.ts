@@ -102,6 +102,7 @@ export class UsbWorkerClient {
       this.onLog(`USB worker error: ${message}`);
       this.failAll(new Error(message));
       this.worker = undefined;
+      worker.terminate();
     };
 
     this.worker = worker;
@@ -175,23 +176,77 @@ export class UsbWorkerClient {
 
   /** A DS3 controller whose every method is a message to the worker. */
   ds3(): Ds3ControllerAsync {
-    const call = (method: string, args: unknown[]) =>
-      this.send({ op: 'ds3', method, args: encodeBinary(args) as unknown[] });
-
-    return new Proxy({} as Ds3ControllerAsync, {
-      get: (_target, property: string) => (...args: unknown[]) => call(property, args),
-    });
+    return new WorkerDs3Controller(this);
   }
 
   hid(interfaceNumber: number): HidClientAsync {
-    const call = (method: string, args: unknown[]) =>
-      this.send({ op: 'hid', interfaceNumber, method, args: encodeBinary(args) as unknown[] });
+    return new WorkerHidClient(interfaceNumber, this);
+  }
 
-    return new Proxy({ interfaceNumber } as HidClientAsync, {
-      get: (target, property: string) =>
-        property === 'interfaceNumber'
-          ? (target as { interfaceNumber: number }).interfaceNumber
-          : (...args: unknown[]) => call(property, args),
+  callDs3<T>(method: string, args: unknown[]): Promise<T> {
+    return this.send<T>({ op: 'ds3', method, args: encodeBinary(args) as unknown[] });
+  }
+
+  callHid<T>(interfaceNumber: number, method: string, args: unknown[]): Promise<T> {
+    return this.send<T>({
+      op: 'hid',
+      interfaceNumber,
+      method,
+      args: encodeBinary(args) as unknown[],
     });
   }
+}
+
+class WorkerDs3Controller implements Ds3ControllerAsync {
+  constructor(private readonly client: UsbWorkerClient) {}
+
+  claim() { return this.client.callDs3<boolean>('claim', []); }
+  release() { return this.client.callDs3<void>('release', []); }
+  send(command: number, payload?: Uint8Array) { return this.client.callDs3<void>('send', [command, payload]); }
+  receive(expectedCommand?: number) { return this.client.callDs3<Awaited<ReturnType<Ds3ControllerAsync['receive']>>>('receive', [expectedCommand]); }
+  getVolume() { return this.client.callDs3<number>('getVolume', []); }
+  setVolume(level: number) { return this.client.callDs3<number>('setVolume', [level]); }
+  getGainMode() { return this.client.callDs3<number>('getGainMode', []); }
+  setGainMode(mode: number) { return this.client.callDs3<number>('setGainMode', [mode]); }
+  getFilterMode() { return this.client.callDs3<number>('getFilterMode', []); }
+  setFilterMode(mode: number) { return this.client.callDs3<number>('setFilterMode', [mode]); }
+  getGameMode() { return this.client.callDs3<number>('getGameMode', []); }
+  setGameMode(mode: number) { return this.client.callDs3<number>('setGameMode', [mode]); }
+  getUpsample() { return this.client.callDs3<boolean>('getUpsample', []); }
+  setUpsample(enabled: boolean) { return this.client.callDs3<boolean>('setUpsample', [enabled]); }
+  getEqEnable() { return this.client.callDs3<Awaited<ReturnType<Ds3ControllerAsync['getEqEnable']>>>('getEqEnable', []); }
+  setEqEnable(enabled: boolean) { return this.client.callDs3<Awaited<ReturnType<Ds3ControllerAsync['setEqEnable']>>>('setEqEnable', [enabled]); }
+  getEqModeCount() { return this.client.callDs3<Awaited<ReturnType<Ds3ControllerAsync['getEqModeCount']>>>('getEqModeCount', []); }
+  getEqMode(modeIndex?: number) { return this.client.callDs3<Awaited<ReturnType<Ds3ControllerAsync['getEqMode']>>>('getEqMode', [modeIndex]); }
+  setEqMode(modeIndex: number) { return this.client.callDs3<number>('setEqMode', [modeIndex]); }
+  saveEqMode() { return this.client.callDs3<number>('saveEqMode', []); }
+  getEqBand(modeIndex: number, bandIndex: number) { return this.client.callDs3<Awaited<ReturnType<Ds3ControllerAsync['getEqBand']>>>('getEqBand', [modeIndex, bandIndex]); }
+  setEqBand(modeIndex: number, band: Parameters<Ds3ControllerAsync['setEqBand']>[1]) { return this.client.callDs3<Awaited<ReturnType<Ds3ControllerAsync['setEqBand']>>>('setEqBand', [modeIndex, band]); }
+  getEqBands(modeIndex: number, count?: number) { return this.client.callDs3<Awaited<ReturnType<Ds3ControllerAsync['getEqBands']>>>('getEqBands', [modeIndex, count]); }
+  resetEqBands(modeIndex: number) { return this.client.callDs3<number>('resetEqBands', [modeIndex]); }
+  resetEqBandsToDefaults(modeIndex: number, count?: number) { return this.client.callDs3<Awaited<ReturnType<Ds3ControllerAsync['resetEqBandsToDefaults']>>>('resetEqBandsToDefaults', [modeIndex, count]); }
+  setModeGainAndName(modeIndex: number, gain: number, name: string) { return this.client.callDs3<void>('setModeGainAndName', [modeIndex, gain, name]); }
+  getSampleFormat() { return this.client.callDs3<Awaited<ReturnType<Ds3ControllerAsync['getSampleFormat']>>>('getSampleFormat', []); }
+  getFirmwareVersion() { return this.client.callDs3<string>('getFirmwareVersion', []); }
+  getLedStatus(ledIndex?: number) { return this.client.callDs3<Awaited<ReturnType<Ds3ControllerAsync['getLedStatus']>>>('getLedStatus', [ledIndex]); }
+  getLedSwitch(ledIndex?: number) { return this.client.callDs3<number>('getLedSwitch', [ledIndex]); }
+  setLedSwitch(ledIndex: number, status: number) { return this.client.callDs3<void>('setLedSwitch', [ledIndex, status]); }
+  getCurrentUacMode() { return this.client.callDs3<Awaited<ReturnType<Ds3ControllerAsync['getCurrentUacMode']>>>('getCurrentUacMode', []); }
+  setUacMode(mode: 0 | 1) { return this.client.callDs3<void>('setUacMode', [mode]); }
+  reboot() { return this.client.callDs3<void>('reboot', []); }
+  readAll() { return this.client.callDs3<Awaited<ReturnType<Ds3ControllerAsync['readAll']>>>('readAll', []); }
+}
+
+class WorkerHidClient implements HidClientAsync {
+  constructor(
+    readonly interfaceNumber: number,
+    private readonly client: UsbWorkerClient,
+  ) {}
+
+  claim(force?: boolean) { return this.client.callHid<boolean>(this.interfaceNumber, 'claim', [force]); }
+  release() { return this.client.callHid<void>(this.interfaceNumber, 'release', []); }
+  reportDescriptor(length: number) { return this.client.callHid<Uint8Array>(this.interfaceNumber, 'reportDescriptor', [length]); }
+  getReport(kind: HidReportKind, reportId: number, length: number) { return this.client.callHid<Uint8Array>(this.interfaceNumber, 'getReport', [kind, reportId, length]); }
+  readInterrupt(timeoutMs?: number, length?: number) { return this.client.callHid<Uint8Array>(this.interfaceNumber, 'readInterrupt', [timeoutMs, length]); }
+  writeInterrupt(payload: Uint8Array, timeoutMs?: number) { return this.client.callHid<number>(this.interfaceNumber, 'writeInterrupt', [payload, timeoutMs]); }
 }

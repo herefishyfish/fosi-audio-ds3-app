@@ -1,78 +1,67 @@
 <template>
   <ScrollView>
     <StackLayout class="p-3">
-      <!-- <StackLayout v-if="notes.length > 0" class="panel">
-        <Label class="section-title" text="Fosi Audio DS3" />
-        <Label
-          v-for="note in notes"
-          :key="note"
-          class="text-sm muted mb-1"
-          textWrap="true"
-        >{{ `- ${note}` }}</Label>
-      </StackLayout> -->
-
-      <!--
-        Explain the missing controls rather than just hiding them. Both notices
-        describe why a control is absent rather than reporting a fault, so they are
-        dismissable for good - the dismissal is remembered across launches, see
-        `~/store/preferences.ts`. Anything describing an actual error is not.
-      -->
-      <StackLayout v-if="!inUac1Mode && !dismissedNotices.uac2Limited" class="panel">
+      <StackLayout v-if="!inUac1Mode && !uac2Dismissed" class="panel">
         <GridLayout columns="*, auto" rows="auto">
-          <Label col="0" class="section-title chip-warn">{{ localize('controls.uac2Title') }}</Label>
+          <Label col="0" class="section-title chip-warn" :text="localize('controls.uac2Title')" />
           <Label
             col="1"
             class="chip dismiss"
             verticalAlignment="top"
+            :text="localize('common.dismiss')"
             @tap="dismissNotice(NOTICE.uac2Limited)"
-          >{{ localize('common.dismiss') }}</Label>
+          />
         </GridLayout>
         <Label
           class="text-sm muted"
           textWrap="true"
-        >{{ localize('controls.uac2Help') }}</Label>
+          :text="localize('controls.uac2Help')"
+        />
       </StackLayout>
 
       <!-- The converse: what UAC 1.0 costs you. -->
       <StackLayout
-        v-else-if="inUac1Mode && !dismissedNotices.uac1Limited"
+        v-else-if="inUac1Mode && !uac1Dismissed"
         class="panel"
       >
         <GridLayout columns="*, auto" rows="auto">
-          <Label col="0" class="section-title chip-warn">{{ localize('controls.uac1Title') }}</Label>
+          <Label col="0" class="section-title chip-warn" :text="localize('controls.uac1Title')" />
           <Label
             col="1"
             class="chip dismiss"
             verticalAlignment="top"
+            :text="localize('common.dismiss')"
             @tap="dismissNotice(NOTICE.uac1Limited)"
-          >{{ localize('common.dismiss') }}</Label>
+          />
         </GridLayout>
         <Label
           class="text-sm muted"
           textWrap="true"
-        >{{ localize('controls.uac1Help') }}</Label>
+          :text="localize('controls.uac1Help')"
+        />
       </StackLayout>
 
       <StackLayout v-if="lastError" class="panel">
-        <Label class="section-title">{{ localize('controls.lastError') }}</Label>
-        <Label class="log-error text-sm" textWrap="true">{{ lastError }}</Label>
+        <Label class="section-title" :text="localize('controls.lastError')" />
+        <Label class="log-error text-sm" textWrap="true" :text="lastError" />
       </StackLayout>
 
-      <StackLayout v-if="groups.length === 0" class="panel">
-        <Label class="section-title">{{ localize('controls.noControls') }}</Label>
+      <StackLayout v-if="groupNames.length === 0" class="panel">
+        <Label class="section-title" :text="localize('controls.noControls')" />
         <Label
           class="text-sm muted"
           textWrap="true"
-        >{{ localize('controls.noControlsHelp') }}</Label>
+          :text="localize('controls.noControlsHelp')"
+        />
       </StackLayout>
 
-      <StackLayout v-for="group in groups" :key="group.name" class="panel">
-        <Label class="section-title">{{ localize(`settings.${group.name}`) }}</Label>
+      <StackLayout v-for="groupName in groupNames" :key="groupName" class="panel">
+        <Label class="section-title" :text="localize(`settings.${groupName}`)" />
         <SettingRow
-          v-for="live in group.settings"
-          :key="live.setting.key"
-          :live="live"
-          @write="onWrite"
+          v-for="settingKey in keysForGroup(groupName)"
+          :key="settingKey"
+          :live="settingFor(settingKey)"
+          :writeHandler="handleWrite"
         />
       </StackLayout>
     </StackLayout>
@@ -85,25 +74,21 @@ import { localize } from '~/localization';
 import { computed } from 'nativescript-vue';
 
 import SettingRow from '../ui/SettingRow.vue';
-import { fosiDs3Profile } from '~/devices';
 import {
   DS3_UAC1_MODE,
   DS3_UPSAMPLE_MIN_FIRMWARE,
   firmwareAtLeast,
 } from '~/devices/ds3-protocol';
 import { NOTICE, dismissNotice, dismissedNotices } from '~/store/preferences';
-import type { LiveSetting } from '~/store/usb-store';
+import type { LiveSetting, SettingWritePayload } from '~/store/usb-store';
 import { refreshSetting, store, writeSetting } from '~/store/usb-store';
 
-const lastError = store.lastError;
+const lastError = computed(() => store.lastError.value);
 const inUac1Mode = computed(() => store.inUac1.value);
-const notes = computed(() => (store.isKnownDs3.value ? fosiDs3Profile.notes : []));
+const uac2Dismissed = computed(() => dismissedNotices.value.uac2Limited);
+const uac1Dismissed = computed(() => dismissedNotices.value.uac1Limited);
 
-/**
- * Mobile display order: frequent sound controls first, device-level and
- * disruptive controls second, read-only firmware information last.
- */
-const CONTROL_LAYOUT: Record<string, { group: string; order: number }> = {
+const CONTROL_LAYOUT = {
   'ds3.volume': { group: 'Sound', order: 10 },
   'ds3.gainMode': { group: 'Sound', order: 20 },
   'ds3.filterMode': { group: 'Sound', order: 30 },
@@ -113,30 +98,21 @@ const CONTROL_LAYOUT: Record<string, { group: string; order: number }> = {
   'ds3.sampleFormat': { group: 'Device', order: 70 },
   'ds3.uacMode': { group: 'Device', order: 80 },
   'ds3.firmware': { group: 'Device', order: 90 },
-};
+} as Record<string, { group: string; order: number }>;
 
 const GROUP_ORDER = ['Sound', 'Device'];
 let volumeWarningOpen = false;
 let pendingHighVolume: number | undefined;
 
-/**
- * Controls the DS3 only honours in UAC 1.0.
- *
- * In UAC 2.0 the device responds to volume and gain only; the filter, upsampling,
- * game mode and EQ all stop taking effect. Fosi's control centre agrees - it
- * renders its filter control behind `currentUacMode === 0` and its upsample switch
- * behind `currentUacMode === 0 && firmware >= 1.4.9`.
- */
 const groups = computed(() => {
   const byName = new Map<string, LiveSetting[]>();
-  const uac = store.settings.get('ds3.uacMode');
+  const allSettings = store.settings.value;
+  const uac = allSettings['ds3.uacMode'];
   const inUac1 = Boolean(uac && !uac.error && Number(uac.value) === DS3_UAC1_MODE);
 
-  const firmware = store.settings.get('ds3.firmware');
+  const firmware = allSettings['ds3.firmware'];
   const firmwareVersion = firmware && !firmware.error ? String(firmware.value) : undefined;
 
-  // UAC 1.0 buys game mode and costs everything else. The EQ is gated on the tab
-  // rather than here, since it is not one of these rows.
   const unavailable = new Set<string>();
   if (inUac1) {
     unavailable.add('ds3.filterMode');
@@ -149,7 +125,7 @@ const groups = computed(() => {
   }
 
   for (const key of store.settingOrder.value) {
-    const live = store.settings.get(key);
+    const live = allSettings[key];
     if (!live) {
       continue;
     }
@@ -183,9 +159,27 @@ const groups = computed(() => {
     });
 });
 
-async function onWrite(key: string, value: number | boolean): Promise<void> {
+const groupNames = computed(() => groups.value.map((group) => group.name));
+
+function keysForGroup(groupName: string): string[] {
+  const group = groups.value.find((item) => item.name === groupName);
+  return group ? group.settings.map((item) => item.setting.key) : [];
+}
+
+function settingFor(key: string): LiveSetting {
+  return store.settings.value[key]!;
+}
+
+function handleWrite(payload: SettingWritePayload): void {
+  void onWrite(payload);
+}
+
+async function onWrite(payload: SettingWritePayload): Promise<void> {
+  const key = payload.key;
+  let value = payload.value;
+
   if (key === 'ds3.volume' && Number(value) > 50) {
-    const current = store.settings.get(key);
+    const current = store.settings.value[key];
     if (!current || Number(current.value) <= 50) {
       pendingHighVolume = Number(value);
       if (volumeWarningOpen) {
@@ -202,8 +196,6 @@ async function onWrite(key: string, value: number | boolean): Promise<void> {
       const requestedVolume = pendingHighVolume;
       pendingHighVolume = undefined;
       if (!accepted) {
-        // Replace the live value so the native slider snaps back to the volume
-        // the device still has.
         await refreshSetting(key);
         return;
       }
@@ -215,7 +207,7 @@ async function onWrite(key: string, value: number | boolean): Promise<void> {
   }
 
   if (key === 'ds3.uacMode') {
-    if (Number(store.settings.get(key)?.value) === Number(value)) {
+    if (Number(store.settings.value[key]?.value) === Number(value)) {
       return;
     }
     const modeName = Number(value) === DS3_UAC1_MODE ? 'UAC 1.0' : 'UAC 2.0';
