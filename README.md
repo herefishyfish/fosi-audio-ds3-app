@@ -1,153 +1,114 @@
-# fosi-audio
+# fosi-audio-ds3-app
 
-A NativeScript + Vue 3 app that enumerates attached USB devices and changes the
-settings a USB DAC exposes — built for the **Fosi Audio DS3**, but it works on any
-USB Audio Class device.
+A NativeScript + Vue 3 Android app for controlling the **Fosi Audio DS3** USB DAC
+over USB OTG, compiled directly to native Kotlin with
+[`@nstudio/nativescript-compiler`](https://github.com/nstudio/nativescript-compiler)
+(no JavaScript runtime in compiled builds).
 
-## What it actually does
+## What it does
 
-Three screens:
+Plug a Fosi Audio DS3 into an Android phone over USB-C / OTG and the app connects
+automatically after Android's USB permission prompt.
 
-| Screen | What it does |
-| --- | --- |
-| **Device list** | Enumerates attached USB devices, shows VID/PID and interface classes, requests Android's per-device access permission. |
-| **Controls** | Volume, mute, tone and routing controls, each discovered from the device's own descriptors and driven with standard USB Audio Class requests. |
-| **Topology** | The full parsed descriptor tree: interfaces, endpoints, feature units and their per-channel control bitmaps, clock sources, stream formats, HID interfaces. Optional raw hex. |
-| **Console** | A raw control-transfer builder, HID report descriptor fetch/summary, and feature-report get/set — the tools for working out an undocumented vendor protocol. |
+| Screen / Tab        | What it does                                                                                                                                                                                                                                                                |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Control**         | Volume (0–60 with high-volume confirmation), Gain, Digital Filter (UAC 2.0), Upsampling (UAC 2.0, firmware ≥ 1.4.9), Game Mode (UAC 1.0), LED toggle, Incoming stream sample rate / DSD status, UAC 1.0 / UAC 2.0 switching with automatic reconnect, and Firmware version. |
+| **EQ**              | Global EQ toggle in the ActionBar, preset selection / save / reset, pre-gain, 32-band parametric EQ editor (frequency, gain, Q, filter type), and a live frequency-response chart (UAC 2.0 only).                                                                           |
+| **Diagnostic mode** | Tap the Home screen ActionBar repeatedly to unlock **Demo mode** (in-memory simulated DS3 for emulators or testing without hardware), the **USB** descriptor topology viewer, and the **Console** tab (live activity log and raw USB/HID inspection).                       |
 
-## Honest scope
+## DS3 protocol & hardware notes
 
-**Volume, mute and tone controls are real and spec-based.** Every USB DAC is a USB
-Audio Class device. Its Feature Units advertise, per channel, exactly which
-controls it supports, and the class spec defines how to read and write them:
-
-```
-bmRequestType = class | interface (| IN for reads)
-bRequest      = SET_CUR / GET_CUR (UAC1) or CUR / RANGE (UAC2)
-wValue        = control selector << 8 | channel number
-wIndex        = entity ID << 8 | AudioControl interface number
-```
-
-The app parses the descriptors, asks the device for its own min/max/resolution,
-and builds a slider or switch per control it finds. No device-specific knowledge
-is involved, and nothing is guessed.
-
-**The DS3 is `20B1:80D5`, an XMOS xcore design.** VID `0x20B1` is XMOS Ltd, so it
-runs a variant of XMOS's USB Audio reference firmware — the silicon behind a large
-share of consumer DACs. Practically: expect USB Audio Class 2.0, a programmable
-clock source, and Feature Units for volume and mute, all of which the app
-discovers and drives with no device-specific code. The IDs are wired into
-`KNOWN_IDS` and the attach filter, so the profile matches with full confidence.
-
-**There is still no verified vendor protocol for it.** Fosi publishes none, and
-none has been confirmed here. Anything outside the audio class — gain switch,
-filter modes, indicator behaviour — is either physical-only or undocumented. So
-[`app/devices/fosi-ds3.ts`](app/devices/fosi-ds3.ts) ships **zero invented vendor
-commands**; the Console tab gives you safe read-only probing instead, and the
-profile documents where to put what you confirm.
-
-> **DFU hazard.** XMOS's reference firmware implements firmware upgrade as *vendor*
-> control requests on the AudioControl interface, in the `0xF0`–`0xF5` bRequest
-> range: device reset, revert-to-factory, enter/leave DFU. That is characteristic
-> of XMOS designs rather than confirmed for this unit, but treat it as real — a
-> blind vendor sweep on interface 0 can drop the DAC into DFU mode or wipe its
-> firmware. **The Console refuses that request range.** Class requests to Feature
-> Units, and HID reads, carry no such risk.
+- **USB IDs:** Matches the DS3 across observed XMOS and Thesycon IDs
+  (`20B1:80D5`, `152A:80D5` in UAC 1.0, and `152A:889B` in UAC 2.0).
+- **HID vendor protocol:** Implemented in [`app/devices/ds3-protocol.ts`](app/devices/ds3-protocol.ts)
+  (report ID 1, 63-byte packets, `0x77` header). Setters echo back the value the
+  hardware actually adopted, and firmware update/reboot commands (`0xA7`–`0xAE`)
+  are hard-blocked.
+- **Mode exclusivity:** UAC 1.0 exposes Game Mode; UAC 2.0 exposes the 32-band
+  EQ, Digital Filter, and Upsampling. Switching UAC mode re-enumerates the DAC
+  on USB and the app automatically reconnects when it reappears.
+- **Worker threading:** All USB transfers, HID traffic, and hardware-button
+  polling run off the UI thread inside [`app/workers/usb-worker.ts`](app/workers/usb-worker.ts),
+  driven through a serialized request queue in [`app/usb/worker-client.ts`](app/usb/worker-client.ts).
 
 ## Android only, by platform constraint
 
-USB host access needs `android.hardware.usb`. iOS gives apps no route to
-arbitrary USB devices — `ExternalAccessory` only reaches MFi-licensed hardware —
-so [`app/usb/backend.ios.ts`](app/usb/backend.ios.ts) is a stub that reports USB
-as unavailable rather than silently failing. The app builds and runs on iOS; it
-just cannot talk to a DAC there.
+USB host access requires `android.hardware.usb`. iOS does not expose arbitrary
+USB devices to third-party apps, so [`app/usb/backend.ios.ts`](app/usb/backend.ios.ts)
+is a stub that reports USB as unavailable. On Android emulators (which lack a
+USB host controller), unlock Diagnostic mode on the Home screen and tap **Demo**
+to exercise the full UI without hardware.
 
-You need a phone with **USB OTG** support and an OTG adapter. Emulators have no
-USB host controller, so the app correctly reports USB as unavailable there.
+## Prerequisites
 
-## Running it
+- Node.js 20+
+- JDK 17 or 21
+- Android SDK (compile/target SDK 35) with `ANDROID_HOME` configured
+
+## Building and running (NativeScript Compiler)
+
+Install dependencies (use `--legacy-peer-deps` while `@nativescript/core` is on
+`9.2.0-next.2` alongside `@nstudio/ncharts`):
 
 ```bash
-npm install
-npm run android        # device or emulator
-npm run build:android  # APK only
-npm run typecheck      # tsc + Vue SFC templates via vue-tsc
+npm install --legacy-peer-deps
 ```
 
-Plug the DAC in via OTG and tap **Scan**. Android shows a permission dialog the
-first time; accepting it also grants access when the device is attached later,
-because the manifest declares a `USB_DEVICE_ATTACHED` intent filter.
+Common scripts in [`package.json`](package.json):
 
-### Why `npm run android` and not `ns run android`
-
-On Windows the NativeScript CLI builds each plugin's Android artifacts by
-spawning `gradlew.bat` from the plugin's temporary directory without qualifying
-the path, so the build dies with:
-
-```
-'gradlew.bat' is not recognized as an internal or external command
-Failed to build plugin @nativescript/core
+```bash
+npm run typecheck          # TypeScript + Vue SFC template check (vue-tsc)
+npm run build:android      # Compile to native Kotlin APK via `ns compile android`
+npm run build:android:aab  # Compile APK + Android App Bundle (.aab)
+npm run android            # Compile, install, and launch on a connected device/emulator
+npm run dev:android        # Standard V8 dev build with live reload (`ns run android`)
 ```
 
-[`tools/ns.mjs`](tools/ns.mjs) passes `--gradlePath` with the absolute path of the
-wrapper the CLI generates in `platforms/android`, adding the platform first if
-needed. On macOS and Linux it forwards straight through. `ns run android` works
-fine there.
+Compiled Android outputs are written to:
+
+- `platforms/compiled/android/build/outputs/apk/release/fosiaudio-release.apk`
+- `platforms/compiled/android/build/outputs/bundle/release/fosiaudio-release.aab` (with `--aab`)
+
+Compiler plugin replacements for release builds (`@nativescript/localize` and
+`@nstudio/ncharts`) are configured in [`nativescript.config.ts`](nativescript.config.ts).
 
 ## Layout
 
-```
+```text
 app/
-  usb/                 platform-agnostic USB host layer
-    types.ts           the interfaces everything above this line talks to
-    backend.android.ts UsbManager: enumerate, permissions, transfers
-    backend.ios.ts     honest "not available here" stub
-    descriptors.ts     descriptor parser: standard + UAC1/UAC2 + HID
-    audio.ts           USB Audio Class control client
-    hid.ts             HID reports over control transfers and interrupt endpoints
-    constants.ts       USB / UAC / HID spec constants
-    bytes.ts           signed-Java-byte plumbing, hex parsing
+  compat/              release-build shims for @nativescript/localize and @nstudio/ncharts
+  components/
+    Home.vue           auto-connect / device list / demo entry
+    DevicePage.vue     device shell, ActionBar EQ switch, tabs
+    panels/            ControlsPanel, EqPanel, TopologyPanel, ConsolePanel
+    eq/                EqBandCard, EqPreGainControl, EqPresetControls, EqResponseChart
+    ui/                SettingRow, SquareSwitch, native-handles
+  composables/         EQ curve, band edit batching, animated disclosure
   devices/
-    types.ts           declarative settings model
-    uac-settings.ts    controls built from a device's own descriptors
-    fosi-ds3.ts        DS3 profile - read the header before adding commands
-    index.ts           profile registry, pinning, settings assembly
-  store/usb-store.ts   reactive state; all USB errors funnel into its log
-  components/          Vue 3 SFCs (device list, controls, topology, console)
+    ds3-protocol.ts    Fosi Audio DS3 HID protocol & typed async controller
+    fosi-ds3.ts        DS3 profile, known USB IDs, declarative settings
+    ds3-mock.ts        in-memory simulated DS3 for Demo mode
+    eq-curve.ts        biquad frequency-response calculation
+    types.ts           shared setting & profile types
+  i18n/                localization bundles (en, en-AU, en-GB, zh)
+  store/
+    usb-store.ts       reactive device/settings/reconnect store
+    preferences.ts     persisted UI notices
+  usb/
+    backend.android.ts Android UsbManager enumeration, permissions, transfers
+    backend.ios.ts     iOS unavailable stub
+    descriptors.ts     USB / UAC / HID descriptor parser
+    hid.ts             HID control & interrupt transport
+    worker-client.ts   main-thread proxy to the USB worker
+    worker-protocol.ts binary-safe worker message encoding
+  workers/
+    usb-worker.ts      off-UI-thread USB & DS3 session owner
 ```
-
-The layering is deliberate: the UI contains no protocol knowledge, and adding a
-control means adding a descriptor in `devices/`, not touching a component.
-
-### A note on threading
-
-Control transfers run on the UI thread. That is fine for the few-byte, few-
-millisecond class requests this app makes, and the timeouts are short so a wedged
-device cannot hang the app for long. Anything needing sustained bulk throughput
-belongs on a worker.
-
-## Probing for a vendor protocol
-
-1. **Topology tab** — if a HID interface is listed, that is where a vendor
-   protocol would live.
-2. **Console tab** — fetch the HID report descriptor to see which report IDs and
-   payload sizes exist, then read Feature reports. Reads are safe.
-3. Change a setting physically and watch which report bytes move.
-4. Add the confirmed command to `VENDOR_SETTINGS` in `app/devices/fosi-ds3.ts`
-   with `verified: true`.
-
-Write transfers to an unknown vendor request are the one genuinely dangerous
-thing this app can do. The Console marks them in red and says so.
 
 ## Known constraints
 
-- Android's audio HAL usually holds the DAC's audio interfaces. The app claims
-  them with `force` (detaching the kernel driver) and falls back to endpoint-zero
-  transfers, which normally work anyway. If a write is rejected, stop playback
-  and retry.
-- The session is closed when you leave the device screen. Holding an Android USB
-  file descriptor open in the background leaves the device unopenable until it is
-  replugged.
-- `vue` is a devDependency purely so `vue-tsc` can typecheck SFC templates;
-  NativeScript's webpack config aliases `vue` to `nativescript-vue`, so it never
-  reaches the bundle.
+- Leaving the device screen closes the USB session cleanly so Android does not
+  leave the device descriptor locked until replugged.
+- Switching between a debug-signed test build and a release-signed APK requires
+  uninstalling the previous build first because the signing certificates differ.
+- `vue` is a devDependency solely so `vue-tsc` can typecheck SFC templates.

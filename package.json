@@ -4,10 +4,12 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "android": "node tools/ns.mjs run android",
-    "build:android": "node tools/ns.mjs build android",
-    "debug:android": "node tools/ns.mjs debug android",
-    "ios": "ns run ios",
+    "android": "ns compile android --run",
+    "build:android": "ns compile android",
+    "build:android:aab": "ns compile android --aab",
+    "dev:android": "ns run android",
+    "debug:android": "ns debug android",
+    "ios": "ns compile ios --run",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
